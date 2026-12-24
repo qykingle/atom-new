@@ -1,7 +1,9 @@
+import { headers } from "next/headers";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createGateway, type LanguageModel } from "ai";
 import type { ProviderName } from "@/lib/types";
 import { FREE_MODEL_CANDIDATES, isFreeModelEnabled, type FreeModelTransport } from "./free-models";
+import { MODEL_PREFERENCE_HEADER, parseModelPreference, type ModelPreference } from "./model-preference";
 import {
   getEffectiveModelSettings,
   type EffectiveModelSettings,
@@ -232,18 +234,30 @@ function buildSettingsAttempt(settings: EffectiveModelSettings): ResolvedProvide
   };
 }
 
+async function readRequestModelPreference(): Promise<ModelPreference> {
+  try {
+    const requestHeaders = await headers();
+    return parseModelPreference(requestHeaders.get(MODEL_PREFERENCE_HEADER)) ?? "free-first";
+  } catch {
+    return "free-first";
+  }
+}
+
 /**
  * 默认顺序：匿名免费模型 → 当前浏览器会话的临时 Key → 服务端配置 / 环境变量。
+ * 用户在当前标签页选择「我的模型优先」时，先试自己的模型，失败后再回退免费模型。
  * 调用方应逐个尝试，直到有模型返回合法结果。
  */
-export async function resolveModelAttempts(): Promise<ResolvedProvider[]> {
-  const attempts: ResolvedProvider[] = [];
+export async function resolveModelAttempts(preferenceOverride?: ModelPreference): Promise<ResolvedProvider[]> {
+  const freeAttempts: ResolvedProvider[] = [];
   if (isFreeModelEnabled()) {
-    for (const candidate of FREE_MODEL_CANDIDATES) attempts.push(buildFreeAttempt(candidate));
+    for (const candidate of FREE_MODEL_CANDIDATES) freeAttempts.push(buildFreeAttempt(candidate));
   }
   const settings = await getEffectiveModelSettings();
-  if (settings) attempts.push(buildSettingsAttempt(settings));
-  return attempts;
+  const customAttempt = settings ? buildSettingsAttempt(settings) : null;
+  const preference = preferenceOverride ?? (await readRequestModelPreference());
+  if (preference === "custom-first" && customAttempt) return [customAttempt, ...freeAttempts];
+  return customAttempt ? [...freeAttempts, customAttempt] : freeAttempts;
 }
 
 export async function resolveProvider(): Promise<ResolvedProvider> {
@@ -263,13 +277,28 @@ export interface ProviderStatus {
   note: string;
   model: string | null;
   source: ModelSettingsView["source"];
+  preference: ModelPreference;
+  freeEnabled: boolean;
+  customConfigured: boolean;
+  customModel: string | null;
+  customSource: EffectiveModelSettings["source"] | null;
 }
 
 export async function providerStatus(): Promise<ProviderStatus> {
+  const settings = await getEffectiveModelSettings();
   const attempts = await resolveModelAttempts();
   const first = attempts[0];
+  const preference: ModelPreference = settings ? await readRequestModelPreference() : "free-first";
+  const selection: Pick<ProviderStatus, "preference" | "freeEnabled" | "customConfigured" | "customModel" | "customSource"> = {
+    preference,
+    freeEnabled: isFreeModelEnabled(),
+    customConfigured: Boolean(settings),
+    customModel: settings?.model ?? null,
+    customSource: settings?.source ?? null,
+  };
   if (!first) {
     return {
+      ...selection,
       configured: false,
       mode: "none",
       label: "未配置模型",
@@ -280,6 +309,7 @@ export async function providerStatus(): Promise<ProviderStatus> {
   }
   if (first.source === "free") {
     return {
+      ...selection,
       configured: true,
       mode: first.name,
       label: "免费模型",
@@ -289,10 +319,14 @@ export async function providerStatus(): Promise<ProviderStatus> {
     };
   }
   return {
+    ...selection,
     configured: true,
     mode: first.name,
     label: providerLabel(first.name),
-    note: `当前模型：${first.modelId ?? ""}`,
+    note:
+      preference === "custom-first"
+        ? `当前优先使用我的模型：${first.modelId ?? ""}；失败后回退免费模型`
+        : `当前模型：${first.modelId ?? ""}`,
     model: first.modelId ?? null,
     source: first.source ?? "settings",
   };

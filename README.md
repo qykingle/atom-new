@@ -14,7 +14,7 @@ Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想�
 - **Code / Files**：CodeMirror 6 语法高亮（含 TSX）代码编辑、按目录层级展开/收起的文件树、新建、重命名、删除、未保存提示、保存后自动生成版本并刷新预览。
 - **可调整工作区**：左侧对话与右侧预览的分隔条支持拖拽、方向键微调和双击恢复默认；把聊天区拉宽，预览仍会自动适配。
 - **科技感动效**：首页顶部使用纯 CSS 的原子轨道、光晕、网格和扫描线动画，不依赖图片或运行时动画库；下方随机展示 3 条建议，可点「换一批」继续换。
-- **模型设置**：内置匿名免费模型优先（Kilo / OVHcloud / Pollinations / LLM7，按顺序尝试）；免费通道不可用时，`/settings` 可填写自己的 API Key、模型名称和接口地址作为回退。自己填写的 Key 只放在当前标签页的 `sessionStorage`，关闭页面自动清除；接口不返回 Key 内容。
+- **模型设置**：内置匿名免费模型优先（Kilo / OVHcloud / Pollinations / LLM7，按顺序尝试）；免费通道不可用时，`/settings` 可填写自己的 API Key、模型名称和接口地址作为回退。配置后首页右上角可一键在「免费模型 / 我的模型」之间切换；选「我的模型优先」后失败仍会自动回退免费模型，偏好同样只在当前标签页生效。自己填写的 Key 只放在当前标签页的 `sessionStorage`，关闭页面自动清除；接口不返回 Key 内容。
 - **Console**：静态检查、渲染烟雾检查结果、预览页运行时错误与 console.error 回传，并可从错误发起 AI 修复指令。
 - **版本**：每次有效 AI 修改或手动保存自动留档，支持查看 Diff、恢复任意可运行版本；回滚前会先备份当前内容。
 - **导出**：下载项目 JSON（含文件、版本与部署元数据），或导出内联单文件 HTML。
@@ -156,7 +156,7 @@ npm test
 npm run build
 ```
 
-最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 9 个文件 94 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
+最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 10 个文件 97 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
 
 ## 安全边界
 

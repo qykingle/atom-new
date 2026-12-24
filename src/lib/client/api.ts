@@ -3,6 +3,10 @@ import {
   readBrowserSessionModelSettings,
   SESSION_MODEL_HEADER,
 } from "@/lib/ai/model-session";
+import {
+  MODEL_PREFERENCE_HEADER,
+  readBrowserModelPreference,
+} from "@/lib/ai/model-preference";
 
 export class ApiRequestError extends Error {
   readonly status: number;
@@ -23,6 +27,7 @@ interface ApiOptions extends Omit<RequestInit, "body"> {
 export async function apiRequest<T>(url: string, options: ApiOptions = {}): Promise<T> {
   const { body, headers, ...init } = options;
   const sessionSettings = url.startsWith("/") ? readBrowserSessionModelSettings() : null;
+  const modelPreference = url.startsWith("/") ? readBrowserModelPreference() : null;
   let response: Response;
   try {
     response = await fetch(url, {
@@ -32,6 +37,7 @@ export async function apiRequest<T>(url: string, options: ApiOptions = {}): Prom
       headers: {
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(sessionSettings ? { [SESSION_MODEL_HEADER]: encodeSessionModelHeader(sessionSettings) } : {}),
+        ...(modelPreference ? { [MODEL_PREFERENCE_HEADER]: modelPreference } : {}),
         ...(headers ?? {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,

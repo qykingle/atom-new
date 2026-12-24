@@ -138,7 +138,7 @@ export function ModelSettingsPanel() {
       });
       const data = await apiRequest<SettingsPayload>("/api/settings/model");
       applyPayload(data);
-      setNotice("已保存到当前标签页。关闭页面后会自动清除，免费模型仍会优先尝试。");
+      setNotice("已保存到当前标签页。回首页右上角可一键切换「我的模型」；关闭页面后会自动清除。");
     } catch (reason) {
       setError(reason instanceof ApiRequestError ? reason.message : "保存模型设置失败，请稍后重试");
     } finally {
@@ -198,7 +198,7 @@ export function ModelSettingsPanel() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#9a8f7e]">MODEL SETTINGS</p>
           <h1 className="mt-2 text-[28px] font-semibold tracking-[-0.03em] sm:text-[32px]">模型设置</h1>
           <p className="mt-3 max-w-[560px] text-[13px] leading-6 text-[#777166]">
-            优先使用内置免费模型；免费通道不可用时，才会使用你填写的 API Key。自己填写的 Key 只保存在当前标签页，关闭页面后自动清除，不再写入服务端。
+            默认使用内置免费模型，免费通道不可用时回退到你填写的 API Key。保存后可在首页右上角一键切换「我的模型优先」；偏好与 Key 只对当前标签页有效，关闭页面自动清除。
           </p>
         </header>
 

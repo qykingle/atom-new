@@ -15,7 +15,12 @@ export interface SystemStatus {
     label: string;
     note: string;
     model: string | null;
-    source: "settings" | "env" | "none";
+    source: "session" | "settings" | "env" | "free" | "none";
+    preference: "free-first" | "custom-first";
+    freeEnabled: boolean;
+    customConfigured: boolean;
+    customModel: string | null;
+    customSource: "session" | "settings" | "env" | null;
   };
   publish: {
     configured: boolean;

@@ -18,7 +18,7 @@ import { generateFreeformSite } from "@/lib/ai/freeform";
 import { siteDraftSchema } from "@/lib/ai/site-plan";
 import { MODEL_SUGGESTIONS } from "@/lib/ai/model-catalog";
 import { getFreeModelStatus } from "@/lib/ai/free-models";
-import { ModelNotConfiguredError, ModelRequestError, providerStatus, resolveProvider } from "@/lib/ai/provider";
+import { ModelNotConfiguredError, ModelRequestError, providerStatus, resolveModelAttempts, resolveProvider } from "@/lib/ai/provider";
 import { clearStoredModelSettings, getModelSettingsView, saveModelSettings } from "@/lib/ai/model-settings";
 
 let cleanupStore: () => void;
@@ -76,6 +76,19 @@ describe("模型设置", () => {
     expect((await resolveProvider()).name).toBe("gateway");
     status = await providerStatus();
     expect(status.mode).toBe("gateway");
+  });
+
+  it("选择“我的模型优先”后自有模型排第一，仍保留免费模型作为回退", async () => {
+    process.env.ATOMS_FREE_MODELS = "on";
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    process.env.OPENAI_MODEL = "custom-model";
+    const customFirst = await resolveModelAttempts("custom-first");
+    expect(customFirst[0].source).toBe("env");
+    expect(customFirst[0].modelId).toBe("custom-model");
+    expect(customFirst.some((item) => item.source === "free")).toBe(true);
+    const freeFirst = await resolveModelAttempts("free-first");
+    expect(freeFirst[0].source).toBe("free");
+    expect(freeFirst.at(-1)?.modelId).toBe("custom-model");
   });
 
   it("保存页面设置后生效，且状态视图不回传 API Key", async () => {

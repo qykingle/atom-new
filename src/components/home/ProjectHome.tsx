@@ -26,6 +26,7 @@ import { projectDisplayLabel } from "@/lib/projects/content";
 import { ApiRequestError, apiRequest, formatRelativeTime } from "@/lib/client/api";
 import { Select } from "@/components/ui/select";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ModelQuickSwitcher } from "@/components/ui/model-quick-switcher";
 import { HeroArtwork } from "./HeroArtwork";
 
 interface SystemStatus {
@@ -41,7 +42,12 @@ interface SystemStatus {
     label: string;
     note: string;
     model: string | null;
-    source: "settings" | "env" | "none";
+    source: "session" | "settings" | "env" | "free" | "none";
+    preference: "free-first" | "custom-first";
+    freeEnabled: boolean;
+    customConfigured: boolean;
+    customModel: string | null;
+    customSource: "session" | "settings" | "env" | null;
   };
   publish: {
     configured: boolean;
@@ -270,9 +276,20 @@ export function ProjectHome() {
           </header>
 
           <main className="mx-auto flex w-full max-w-[920px] flex-1 flex-col px-5 pb-16 pt-10 sm:px-8 lg:pt-20">
-            <div className="flex items-center justify-end gap-2 text-[11px] text-[#8b857a]">
-              <span className={`h-1.5 w-1.5 rounded-full ${modelConfigured ? "bg-[#4e8965]" : "bg-[#c07c3e]"}`} />
-              {status ? (modelConfigured ? `${status.ai.label} · ${status.ai.model}` : "尚未配置模型") : "正在检查模型配置…"}
+            <div className="flex min-h-7 items-center justify-end gap-2 text-[11px] text-[#8b857a]">
+              {status ? (
+                <ModelQuickSwitcher
+                  ai={status.ai}
+                  onChanged={async () => {
+                    setStatus(await apiRequest<SystemStatus>("/api/status"));
+                  }}
+                />
+              ) : (
+                <span className="inline-flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#c07c3e]" />
+                  正在检查模型配置…
+                </span>
+              )}
             </div>
 
             <section className="mx-auto w-full max-w-[720px] pt-10 sm:pt-14">
