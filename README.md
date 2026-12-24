@@ -21,7 +21,7 @@ Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想�
 - **模型设置**：不再接入匿名免费模型。在 `/settings` 填写自己的 API Key、模型名称和可选接口地址（或由服务端环境变量统一配置）后才能生成。自己填写的 Key 只放在当前标签页的 `sessionStorage`，关闭页面自动清除；接口不返回 Key 内容。
 - **Console**：静态检查、渲染烟雾检查结果、预览页运行时错误与 console.error 回传，并可从错误发起 AI 修复指令。
 - **版本**：每次有效 AI 修改或手动保存自动留档，支持查看 Diff、恢复任意可运行版本；回滚前会先备份当前内容。
-- **导出**：下载项目 JSON（含文件、版本与部署元数据），或导出内联单文件 HTML。
+- **导出**：一键下载项目源码 ZIP，保留 `package.json`、`index.html`、`src/` 等完整源文件并排除 `node_modules`；解压后执行 `npm install` 与 `npm run dev` 即可运行。
 - **Vercel 发布**：顶部状态区展示存储、模型和发布配置；配置服务端 `VERCEL_TOKEN` 后可触发部署并轮询状态，未配置时返回明确的配置错误。
 - **最近项目**：首页展示当前浏览器访客的最近项目，支持创建与删除；服务端用 HttpOnly Cookie 做访客级数据隔离。
 
@@ -160,7 +160,7 @@ npm test
 npm run build
 ```
 
-最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 9 个文件 98 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
+最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 10 个文件 102 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
 
 ## 安全边界
 
@@ -175,7 +175,7 @@ npm run build
 ## 已知限制
 
 - 新建项目的模型生成和对话修改都使用 Next.js `after()` 异步执行，属于 **best-effort**；项目当前没有 Redis / 持久任务队列，进程中断可能留下未完成任务，刷新后可继续查看但不会自动重试。生产级高可靠任务应改为持久队列。
-- 导出仅支持项目 JSON 与内联单文件 HTML，**暂不支持 ZIP**。
+- 导出为源码 ZIP，不包含 `node_modules` 与构建产物；下载后需先执行 `npm install`。
 - 新项目目前只生成 React 19 + Vite + Mantine 项目，旧 `static-html` 项目仍可预览；不支持 Vue / Next.js（SSR）项目、自定义域名、GitHub 导出、多 Agent 赛马、账号登录或团队协作。
 - PostgreSQL / Neon 存储实现与迁移脚本已提供，但当前开发环境没有真实数据库实例，**尚未做过真实数据库集成验证**；Vercel 发布只用 stub fetch 测试了配置与 payload，**尚未调用真实 Vercel API 验证**。
 - `after()` 任务没有自动重试与幂等队列；仅支持一个浏览器访客维度的 Cookie 隔离，不等价于正式账号体系。

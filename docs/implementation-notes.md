@@ -48,9 +48,9 @@
 - 需求分析、模板 / 自由生成路由、模板渲染（多套主题）、自由生成 `src/App.tsx` + `src/styles.css`。
 - 流式思考、步骤进度、当前写入文件、任务取消、失败保留原项目；自动重试一次解析失败、自动修复一次渲染失败、活动页模板兜底。
 - 需求分析与代码生成分两次请求；重试复用上一次的需求和设计方向。
-- 隔离预览（桌面 / 平板 / 手机尺寸、元素选中回传）、CodeMirror 代码编辑、文件树操作、运行日志、版本 Diff 与回滚、JSON / 单文件 HTML 导出。
+- 隔离预览（桌面 / 平板 / 手机尺寸、元素选中回传）、CodeMirror 代码编辑、文件树操作、运行日志、版本 Diff 与回滚、可运行项目源码 ZIP 导出（排除 `node_modules`）。
 - 最近项目、访客级 HttpOnly Cookie 隔离、模型设置（OpenAI 兼容 / Vercel AI Gateway）、Neon 存储、Vercel 发布适配器（配置 `VERCEL_TOKEN` 后使用）。
-- 最近验证：100 条 Vitest 用例、TypeScript、ESLint 与生产构建通过。
+- 最近验证：102 条 Vitest 用例、TypeScript、ESLint 与生产构建通过。
 
 ### 尚未完成 / 仍是基础版
 

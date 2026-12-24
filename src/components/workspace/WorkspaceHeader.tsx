@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   ArrowLeft,
   Check,
-  ChevronDown,
   CircleAlert,
   Code2,
   Download,
@@ -53,7 +52,6 @@ export function WorkspaceHeader({
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(project.name);
   const [renaming, setRenaming] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
 
   async function submitRename() {
     const name = draftName.trim();
@@ -155,51 +153,16 @@ export function WorkspaceHeader({
             <ExternalLink className="h-3.5 w-3.5" />
             刷新预览
           </button>
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setExportOpen((value) => !value)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#ddd4c7] bg-white px-2.5 text-xs font-medium text-[#625a50] transition hover:border-[#cbb69f] hover:text-[#804820]"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">导出</span>
-              <ChevronDown className="h-3 w-3" />
-            </button>
-            {exportOpen ? (
-              <>
-                <button
-                  type="button"
-                  className="fixed inset-0 z-30 cursor-default"
-                  onClick={() => setExportOpen(false)}
-                  aria-label="关闭导出菜单"
-                />
-                <div className="absolute right-0 top-10 z-40 w-52 overflow-hidden rounded-xl border border-[#d9cfc0] bg-[#fffdf9] p-1.5 shadow-[0_18px_44px_rgba(55,41,24,0.16)]">
-                  <a
-                    href={`/api/projects/${project.id}/download`}
-                    className="flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-[#f4eee4]"
-                    onClick={() => setExportOpen(false)}
-                  >
-                    <Download className="mt-0.5 h-4 w-4 text-[#8e502a]" />
-                    <span>
-                      <span className="block text-xs font-semibold text-[#2d2721]">导出项目 JSON</span>
-                      <span className="mt-0.5 block text-[10px] leading-4 text-[#83796d]">含当前文件与版本摘要</span>
-                    </span>
-                  </a>
-                  <a
-                    href={`/api/projects/${project.id}/download?format=html`}
-                    className="flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-[#f4eee4]"
-                    onClick={() => setExportOpen(false)}
-                  >
-                    <Code2 className="mt-0.5 h-4 w-4 text-[#8e502a]" />
-                    <span>
-                      <span className="block text-xs font-semibold text-[#2d2721]">导出单文件 HTML</span>
-                      <span className="mt-0.5 block text-[10px] leading-4 text-[#83796d]">内联资源，可直接打开</span>
-                    </span>
-                  </a>
-                </div>
-              </>
-            ) : null}
-          </div>
+          <a
+            href={`/api/projects/${project.id}/download`}
+            download
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#ddd4c7] bg-white px-2.5 text-xs font-medium text-[#625a50] transition hover:border-[#cbb69f] hover:text-[#804820]"
+            aria-label="导出项目 ZIP"
+            title="导出可运行项目 ZIP（不含 node_modules）"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">导出 ZIP</span>
+          </a>
           <a
             href={`/api/projects/${project.id}/preview`}
             target="_blank"
