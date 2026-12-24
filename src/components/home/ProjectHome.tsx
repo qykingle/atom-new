@@ -110,7 +110,6 @@ export function ProjectHome() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [prompt, setPrompt] = useState("");
-  const [name, setName] = useState("");
   const [projectType, setProjectType] = useState<ProjectTypeChoice>("auto");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -175,7 +174,6 @@ export function ProjectHome() {
         method: "POST",
         body: {
           prompt: prompt.trim(),
-          name: name.trim() || undefined,
           projectType:
             projectType === "auto" || creativeKind
               ? undefined
@@ -349,18 +347,10 @@ export function ProjectHome() {
                     ariaLabel="网站类型"
                     className="-ml-1 h-8 max-w-[140px] border-0 bg-transparent px-2 text-[12px] text-[#716b61] hover:bg-[#f7f4ee] data-[state=open]:bg-[#f7f4ee]"
                   />
-                  <input
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    maxLength={80}
-                    placeholder="项目名称（可选）"
-                    aria-label="项目名称（可选）"
-                    className="h-8 min-w-0 max-w-[170px] flex-1 rounded-lg border-0 bg-transparent px-2 text-[12px] text-[#4c463e] outline-none placeholder:text-[#a09a90] hover:bg-[#f7f4ee] focus:bg-[#f7f4ee]"
-                  />
                   <div className="ml-auto flex items-center gap-2">
-                    <span className="hidden text-[11px] text-[#999287] sm:inline">
-                      {modelConfigured ? "模型将生成完整网站" : "等待配置模型"}
-                    </span>
+                    {!modelConfigured ? (
+                      <span className="hidden text-[11px] text-[#999287] sm:inline">等待配置模型</span>
+                    ) : null}
                     <button
                       type="submit"
                       disabled={creating || !modelConfigured}
