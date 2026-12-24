@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildSiteSpec } from "@/lib/projects/content";
 import { runStaticChecks } from "@/lib/projects/runtime-check";
 import { renderSiteFiles } from "@/lib/projects/templates";
 import { buildPreviewDocument, previewHeaders } from "@/lib/runtime/preview";
 import { buildVercelDeploymentPayload, vercelDeploymentName, vercelProjectSlug } from "@/lib/publish/vercel";
-import type { WorkspaceState } from "@/lib/types";
+import type { ProjectType, WorkspaceState } from "@/lib/types";
+import { makeSiteSpec } from "./fixtures";
 
 function miniState(overrides?: Partial<WorkspaceState["project"]>): WorkspaceState {
   const now = new Date().toISOString();
@@ -41,12 +41,8 @@ function miniState(overrides?: Partial<WorkspaceState["project"]>): WorkspaceSta
 }
 
 describe("模板与静态检查", () => {
-  it.each([
-    ["为杭州一家精品咖啡烘焙品牌做官网", "company_site"],
-    ["给周末创意市集做活动落地页，支持预约摊位", "landing_page"],
-    ["做一个轻量项目任务看板，可拖拽并自动保存", "web_app"],
-  ])("为「%s」生成完整且通过检查的多文件站点", (prompt, type) => {
-    const spec = buildSiteSpec(prompt);
+  it.each(["company_site", "landing_page", "web_app"] as ProjectType[])("为 %s 渲染完整且通过检查的多文件站点", (type) => {
+    const spec = makeSiteSpec({ projectType: type });
     const files = renderSiteFiles(spec);
     const check = runStaticChecks(files);
     expect(spec.projectType).toBe(type);
@@ -56,7 +52,7 @@ describe("模板与静态检查", () => {
   });
 
   it("拦截远程脚本、动态执行、未闭合 CSS 与缺失的本地脚本", () => {
-    const base = renderSiteFiles(buildSiteSpec("咖啡品牌官网"));
+    const base = renderSiteFiles(makeSiteSpec());
     const patched = base.map((file) => {
       if (file.path === "index.html") return { ...file, content: file.content.replace("</head>", '<script src="https://cdn.example.com/a.js"></script></head>') };
       if (file.path === "styles/main.css") return { ...file, content: `${file.content}\n.broken { color: red;` };

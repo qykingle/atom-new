@@ -10,9 +10,12 @@ export interface SystemStatus {
     label: string;
   };
   ai: {
-    mode: "mock" | "openai" | "gateway";
+    configured: boolean;
+    mode: "openai" | "gateway" | "none";
     label: string;
     note: string;
+    model: string | null;
+    source: "settings" | "env" | "none";
   };
   publish: {
     configured: boolean;

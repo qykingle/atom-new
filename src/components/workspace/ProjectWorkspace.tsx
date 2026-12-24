@@ -20,7 +20,6 @@ import { ConsolePanel } from "./ConsolePanel";
 import { VersionsPanel } from "./VersionsPanel";
 import { PublishPanel } from "./PublishPanel";
 import type { SelectedElement, WorkspaceState } from "@/lib/types";
-import type { ProviderChoice } from "@/lib/ai/provider";
 
 interface Notice {
   tone: "success" | "error" | "info";
@@ -139,10 +138,10 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   );
 
   const handleSend = useCallback(
-    async (content: string, provider: ProviderChoice, element: SelectedElement | null) => {
+    async (content: string, element: SelectedElement | null) => {
       const payload = await apiRequest<{ state: WorkspaceState; taskId: string }>(`/api/projects/${projectId}/messages`, {
         method: "POST",
-        body: { content, provider, selectedElement: element },
+        body: { content, selectedElement: element },
       });
       setState(payload.state);
       setSelectedElement(null);
@@ -309,7 +308,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               onOpenPreview={() => setMode("preview")}
               onFixWithAi={(prompt) => {
                 setMode("preview");
-                void handleSend(prompt, "auto", null).catch((error: unknown) => {
+                void handleSend(prompt, null).catch((error: unknown) => {
                   showNotice({ tone: "error", text: error instanceof Error ? error.message : "发送修复指令失败" });
                 });
               }}

@@ -16,7 +16,7 @@ export type TaskStatus =
   | "cancelled"
   | "needs_confirmation";
 
-export type ProviderName = "mock" | "openai" | "gateway";
+export type ProviderName = "openai" | "gateway";
 
 export type TaskStepStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
 

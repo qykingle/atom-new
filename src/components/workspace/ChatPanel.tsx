@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -13,13 +14,13 @@ import {
   Loader2,
   MousePointer2,
   SendHorizontal,
+  Settings2,
   Sparkles,
   Square,
   UserRound,
   X,
 } from "lucide-react";
 import type { BuildTask, Message, SelectedElement, TaskStep, WorkspaceState } from "@/lib/types";
-import type { ProviderChoice } from "@/lib/ai/provider";
 import { TASK_STATUS_LABELS, isTaskActive, type SystemStatus } from "@/lib/client/workspace";
 import { formatRelativeTime } from "@/lib/client/api";
 
@@ -28,7 +29,7 @@ interface ChatPanelProps {
   status: SystemStatus | null;
   selectedElement: SelectedElement | null;
   activeTaskId: string | null;
-  onSend: (content: string, provider: ProviderChoice, element: SelectedElement | null) => Promise<void>;
+  onSend: (content: string, element: SelectedElement | null) => Promise<void>;
   onCancelTask: (taskId: string) => Promise<void>;
   onClearSelection: () => void;
   onViewCode: (path: string) => void;
@@ -43,13 +44,6 @@ const QUICK_PROMPTS = [
   "增加常见问题区块",
 ];
 
-const PROVIDER_OPTIONS: Array<{ value: ProviderChoice; label: string }> = [
-  { value: "auto", label: "自动选择" },
-  { value: "mock", label: "Mock 引擎" },
-  { value: "openai", label: "OpenAI" },
-  { value: "gateway", label: "AI Gateway" },
-];
-
 export function ChatPanel({
   state,
   status,
@@ -61,7 +55,6 @@ export function ChatPanel({
   onViewCode,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState("");
-  const [provider, setProvider] = useState<ProviderChoice>("auto");
   const [sending, setSending] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +81,7 @@ export function ChatPanel({
     setSending(true);
     setError(null);
     try {
-      await onSend(text, provider, selectedElement);
+      await onSend(text, selectedElement);
       setDraft("");
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "指令发送失败，请稍后重试");
@@ -250,19 +243,20 @@ export function ChatPanel({
           />
           <div className="mt-1 flex items-center justify-between gap-2 border-t border-[#f0e9de] pt-2">
             <div className="flex min-w-0 items-center gap-2">
-              <select
-                value={provider}
-                onChange={(event) => setProvider(event.target.value as ProviderChoice)}
-                disabled={running || sending}
-                className="h-7 max-w-[132px] rounded-lg border border-[#e2d9cd] bg-[#fbf8f3] px-2 text-[11px] text-[#6f6559] outline-none focus:border-[#bd9a79]"
-                aria-label="模型提供方"
+              <Link
+                href="/settings"
+                className={`inline-flex h-7 max-w-[180px] items-center gap-1.5 rounded-lg border px-2 text-[11px] transition ${
+                  status?.ai.configured
+                    ? "border-[#e2d9cd] bg-[#fbf8f3] text-[#6f6559] hover:border-[#bd9a79]"
+                    : "border-[#e5c7a8] bg-[#fcf3e8] text-[#835023] hover:border-[#c49568]"
+                }`}
+                title="模型设置"
               >
-                {PROVIDER_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+                <Settings2 className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
+                  {status?.ai.configured ? (status.ai.model ?? status.ai.label) : "配置模型"}
+                </span>
+              </Link>
               <span className="hidden truncate text-[10px] text-[#978d80] sm:inline">
                 {selectedElement ? "将结合选中元素理解修改范围" : "修改前自动保留旧版本"}
               </span>
@@ -462,4 +456,3 @@ function MessageBubble({
     </div>
   );
 }
-

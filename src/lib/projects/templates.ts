@@ -238,6 +238,16 @@ function renderLandingIndex(spec: SiteSpec): string {
 </html>`;
 }
 
+function renderAppStats(): string {
+  return [
+    { key: "total", value: "0", label: "任务总数" },
+    { key: "saved", value: "未保存", label: "最近保存" },
+    { key: "columns", value: "3", label: "状态列数" },
+  ]
+    .map((item) => `<div><strong data-stat="${item.key}">${item.value}</strong><span>${item.label}</span></div>`)
+    .join("");
+}
+
 function renderAppIndex(spec: SiteSpec): string {
   return `<!doctype html>
 <html lang="zh-CN">
@@ -250,7 +260,7 @@ function renderAppIndex(spec: SiteSpec): string {
 <body class="app-page">
   <header class="app-header" id="top"><a class="brand" href="#top"><span class="brand-glyph">${escapeHtml(spec.brand.slice(0, 1))}</span><span><strong>${escapeHtml(spec.brand)}</strong><small>${escapeHtml(spec.tagline)}</small></span></a><nav class="site-nav" aria-label="主导航">${navLinks(spec)}</nav><button class="btn btn-primary" type="button" data-focus="newTaskInput">＋ 新建任务</button></header>
   <main class="app-shell">
-    <section class="app-intro" data-component="hero"><div><p class="kicker"><span class="kicker-line"></span>YOUR FOCUSED WORKSPACE</p><h1>${escapeHtml(spec.heroTitle)}<br><em>${escapeHtml(spec.heroHighlight)}</em></h1><p>${escapeHtml(spec.heroSubtitle)}</p></div><div class="app-stats">${spec.stats.map((item) => `<div><strong data-stat="${item.label === "默认任务，从空白开始" ? "total" : item.label === "100% 本地自动保存" ? "saved" : "columns"}">${escapeHtml(item.value)}</strong><span>${escapeHtml(item.label)}</span></div>`).join("")}</div></section>
+    <section class="app-intro" data-component="hero"><div><p class="kicker"><span class="kicker-line"></span>YOUR FOCUSED WORKSPACE</p><h1>${escapeHtml(spec.heroTitle)}<br><em>${escapeHtml(spec.heroHighlight)}</em></h1><p>${escapeHtml(spec.heroSubtitle)}</p></div><div class="app-stats">${renderAppStats()}</div></section>
     <section class="board-section" id="board">
       <div class="board-toolbar"><div><h2>项目看板</h2><p>拖动卡片即可更新状态，全部改动自动保存在当前浏览器。</p></div><div class="board-actions"><input id="taskSearch" type="search" aria-label="搜索任务" placeholder="搜索任务…"><button class="btn btn-ghost" id="clearCompleted" type="button">清理已完成</button></div></div>
       <form class="quick-add" id="newTaskForm"><input id="newTaskInput" type="text" maxlength="80" required placeholder="输入一个任务，按回车添加…"><select id="newTaskColumn" aria-label="初始状态"><option value="todo">待处理</option><option value="doing">进行中</option><option value="done">已完成</option></select><button class="btn btn-primary" type="submit">添加任务</button></form>

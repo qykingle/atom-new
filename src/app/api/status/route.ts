@@ -5,7 +5,7 @@ import { errorResponse, json } from "@/lib/http/api";
 export async function GET() {
   try {
     const storageMode = getStorageMode();
-    const ai = providerStatus();
+    const ai = await providerStatus();
     return json({
       storage: {
         mode: storageMode,

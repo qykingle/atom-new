@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { FileChange, ProjectFile, ProviderName, SelectedElement } from "@/lib/types";
 import { runStaticChecks } from "@/lib/projects/runtime-check";
 import { normalizeProjectPath } from "@/lib/validation/paths";
-import { resolveProvider, type ProviderChoice } from "./provider";
+import { ModelRequestError, modelRequestMessage, resolveProvider } from "./provider";
 
 const editResponseSchema = z.object({
   summary: z.array(z.string().max(100)).max(6),
@@ -23,8 +23,6 @@ export interface EditProposal {
   summary: string[];
   reply: string;
   suggestions: string[];
-  usedFallback: boolean;
-  fallbackNote?: string;
 }
 
 const EDIT_SYSTEM_PROMPT = `你是网站前端工程师。你会收到当前项目的真实文件和用户的中文修改要求。请返回最小必要的一组文件操作。
@@ -41,11 +39,11 @@ function applyOperations(source: ProjectFile[], operations: FileChange[]): Array
   for (const operation of operations) {
     const path = normalizeProjectPath(operation.path);
     if (operation.type === "delete") {
-      if (path === "index.html") throw new Error("cannot_delete_index");
+      if (path === "index.html") throw new Error("不能删除入口文件 index.html");
       map.delete(path);
       continue;
     }
-    if (typeof operation.content !== "string") throw new Error(`missing_content:${path}`);
+    if (typeof operation.content !== "string") throw new Error(`文件 ${path} 缺少内容`);
     map.set(path, operation.content);
   }
   return Array.from(map, ([path, content]) => ({ path, content }));
@@ -54,16 +52,10 @@ function applyOperations(source: ProjectFile[], operations: FileChange[]): Array
 export async function editSiteWithModel(args: {
   files: ProjectFile[];
   prompt: string;
-  provider?: ProviderChoice;
   selectedElement?: SelectedElement | null;
 }): Promise<EditProposal> {
-  const resolved = resolveProvider(args.provider);
-  if (resolved.name === "mock" || !resolved.model) {
-    return { provider: "mock", operations: [], summary: [], reply: "", suggestions: [], usedFallback: false };
-  }
-
+  const resolved = await resolveProvider();
   const fileContext = args.files
-    .filter((file) => ["index.html", "styles/theme.css", "styles/main.css", "scripts/main.js", "site.json"].includes(file.path))
     .map((file) => `\n<file path="${file.path}">\n${file.content}\n</file>`)
     .join("\n")
     .slice(0, 120_000);
@@ -79,38 +71,38 @@ export async function editSiteWithModel(args: {
       temperature: 0.25,
       output: Output.object({ schema: editResponseSchema }),
     });
-    if (!output || output.operations.length === 0) throw new Error("no_operations");
+    if (!output) throw new Error("模型返回了空结果");
     const operations: FileChange[] = output.operations.map((item) => ({
       path: item.path,
       type: item.type,
       content: item.type === "write" ? item.content ?? "" : undefined,
       reason: item.reason ?? undefined,
     }));
+    if (operations.length === 0) {
+      return {
+        provider: resolved.name,
+        operations,
+        summary: output.summary,
+        reply: output.reply || "模型没有返回文件修改，原项目保持不变。可以换一种更具体的说法再试。",
+        suggestions: output.suggestions,
+      };
+    }
     const next = applyOperations(args.files, operations);
     const check = runStaticChecks(next);
-    if (!check.ok) throw new Error(`validation_failed:${check.errors.join(";")}`);
+    if (!check.ok) throw new Error(`修改结果未通过静态检查：${check.errors.join("；")}`);
     const before = new Map(args.files.map((file) => [file.path, file.content]));
     const after = new Map(next.map((file) => [file.path, file.content]));
     const changed = next.filter((file) => before.get(file.path) !== file.content).map((file) => file.path);
     for (const path of before.keys()) if (!after.has(path)) changed.push(path);
-    if (changed.length === 0) throw new Error("no_file_changes");
+    if (changed.length === 0) throw new Error("模型没有产生任何文件变化");
     return {
       provider: resolved.name,
       operations,
       summary: output.summary.length ? output.summary : ["根据要求修改项目文件"],
       reply: output.reply || "已完成本次修改，预览已更新。",
       suggestions: output.suggestions,
-      usedFallback: false,
     };
-  } catch {
-    return {
-      provider: "mock",
-      operations: [],
-      summary: [],
-      reply: "",
-      suggestions: [],
-      usedFallback: true,
-      fallbackNote: "真实模型请求失败或修改未通过校验，旧项目保持不变，已切换确定性引擎处理",
-    };
+  } catch (error) {
+    throw new ModelRequestError(modelRequestMessage(error, "模型修改失败，原项目保持不变。请到设置检查模型配置后重试。"));
   }
 }

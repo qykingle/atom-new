@@ -16,6 +16,7 @@ import {
   Loader2,
   Pencil,
   Rocket,
+  Settings,
   SquareTerminal,
   X,
 } from "lucide-react";
@@ -213,6 +214,14 @@ export function WorkspaceHeader({
             <Eye className="h-3.5 w-3.5" />
             新窗口
           </a>
+          <Link
+            href="/settings"
+            className="hidden h-8 w-8 items-center justify-center rounded-lg border border-[#ddd4c7] bg-white text-[#625a50] transition hover:border-[#cbb69f] hover:text-[#804820] sm:inline-flex"
+            aria-label="模型设置"
+            title="模型设置"
+          >
+            <Settings className="h-3.5 w-3.5" />
+          </Link>
           <button
             type="button"
             onClick={() => onModeChange("publish")}

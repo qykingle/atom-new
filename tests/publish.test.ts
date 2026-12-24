@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildVercelDeploymentPayload, getVercelConfig, PublishConfigurationError } from "@/lib/publish/vercel";
-import { createProject } from "@/lib/projects/service";
 import { publishProject } from "@/lib/projects/publish-service";
-import { resetProviderEnv, useTemporaryStore } from "./fixtures";
+import { resetProviderEnv, seedTestProject, useTemporaryStore } from "./fixtures";
 
 const OWNER = "ws_publish_owner_123456";
 let cleanupStore: () => void;
@@ -42,7 +41,7 @@ describe("Vercel 发布配置", () => {
   });
 
   it("构建真实静态文件部署 payload 并默认使用 production", async () => {
-    const state = await createProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网", provider: "mock" });
+    const state = await seedTestProject(OWNER);
     const payload = buildVercelDeploymentPayload(state);
     expect(payload.target).toBe("production");
     expect(payload.name).toMatch(/^atoms-/);
@@ -53,7 +52,7 @@ describe("Vercel 发布配置", () => {
   });
 
   it("未配置 Token 时发布接口返回配置错误且不修改项目", async () => {
-    const state = await createProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网", provider: "mock" });
+    const state = await seedTestProject(OWNER);
     await expect(publishProject(state.project.id, OWNER)).rejects.toBeInstanceOf(PublishConfigurationError);
     expect(state.versions).toHaveLength(1);
   });
@@ -64,7 +63,7 @@ describe("Vercel 发布配置", () => {
       new Response(JSON.stringify({ error: { message: "Invalid Bearer super-secret-token" } }), { status: 403 }),
     );
     vi.stubGlobal("fetch", fetchMock);
-    const state = await createProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网", provider: "mock" });
+    const state = await seedTestProject(OWNER);
     await expect(publishProject(state.project.id, OWNER)).rejects.toThrow(/Bearer \[redacted\]/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

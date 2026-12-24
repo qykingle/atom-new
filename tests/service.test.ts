@@ -6,20 +6,17 @@ import {
   applyFileOperation,
   applyPlanToWorkspace,
   createManualVersion,
-  createProject,
   createVersion,
-  deterministicEditPlan,
   loadWorkspace,
+  markTaskFailed,
   ProjectNotFoundError,
   ProjectValidationError,
+  renameProject,
   restoreVersion,
   saveWorkspace,
 } from "@/lib/projects/service";
-import { renderSiteFiles } from "@/lib/projects/templates";
-import { buildSiteSpec } from "@/lib/projects/content";
 import { MAX_FILE_SIZE } from "@/lib/validation/paths";
-import type { ProjectFile, WorkspaceState } from "@/lib/types";
-import { resetProviderEnv, useTemporaryStore } from "./fixtures";
+import { resetProviderEnv, seedTestProject, useTemporaryStore } from "./fixtures";
 
 const OWNER = "ws_test_owner_12345678";
 let cleanupStore: () => void;
@@ -37,43 +34,8 @@ afterAll(() => {
   globalThis.__atomsWorkspaceStore = undefined;
 });
 
-async function makeProject(prompt = "为杭州一家精品咖啡品牌做官网") {
-  return createProject({ ownerId: OWNER, prompt, provider: "mock" });
-}
-
-function stateFromPrompt(prompt: string): WorkspaceState {
-  const spec = buildSiteSpec(prompt);
-  const now = new Date().toISOString();
-  const files: ProjectFile[] = renderSiteFiles(spec).map((file) => ({
-    ...file,
-    language: file.path.endsWith(".html") ? "html" : file.path.endsWith(".css") ? "css" : "text",
-    source: "ai",
-    updatedAt: now,
-  }));
-  return {
-    schemaVersion: 1,
-    project: {
-      id: "prj_memory_123456",
-      ownerId: OWNER,
-      name: spec.brand,
-      description: spec.tagline,
-      prompt,
-      projectType: spec.projectType,
-      status: "ready",
-      framework: "static-html",
-      currentVersionId: null,
-      revision: 1,
-      publishedUrl: null,
-      publishedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    },
-    files,
-    messages: [],
-    tasks: [],
-    versions: [],
-    deployments: [],
-  };
+async function makeProject() {
+  return seedTestProject(OWNER);
 }
 
 describe("项目创建与基础隔离", () => {
@@ -85,11 +47,10 @@ describe("项目创建与基础隔离", () => {
     expect(JSON.stringify(publicState)).not.toContain(OWNER);
   });
 
-  it("创建 Mock 项目并保存初版、任务步骤与对话", async () => {
+  it("创建项目并保存初版、任务步骤与对话", async () => {
     const state = await makeProject();
     expect(state.project.name).toBe("山屿咖啡");
     expect(state.project.status).toBe("ready");
-    expect(state.files.length).toBeGreaterThanOrEqual(6);
     expect(state.files.some((file) => file.path === "index.html")).toBe(true);
     expect(state.versions).toHaveLength(1);
     expect(state.versions[0].isRunnable).toBe(true);
@@ -104,100 +65,14 @@ describe("项目创建与基础隔离", () => {
     await expect(loadWorkspace(state.project.id, "ws_other_owner_12345678")).rejects.toBeInstanceOf(ProjectNotFoundError);
   });
 
-  it("手动版本、重命名与删除只影响当前项目", async () => {
+  it("手动版本与重命名只影响当前项目", async () => {
     const state = await makeProject();
     const withManual = await createManualVersion(state.project.id, OWNER, "发布候选");
     expect(withManual.versions.at(-1)?.name).toBe("发布候选");
     expect(withManual.versions.at(-1)?.source).toBe("user");
     expect(withManual.project.currentVersionId).toBe(withManual.versions.at(-1)?.id);
-  });
-});
-
-describe("确定性对话修改", () => {
-  const cases: Array<[string, string[], string]> = [
-    ["把首页背景改成米白色", ["styles/theme.css"], "页面背景调整为米白色"],
-    ["把主按钮改成深棕色", ["styles/theme.css"], "主按钮调整为深棕色"],
-    ["增加客户评价区块", ["index.html"], "新增“客户评价”区块"],
-    ["添加常见问题 FAQ 区块", ["index.html"], "新增“常见问题”区块"],
-    ["做一下移动端响应式适配", ["styles/main.css"], "移动端断点"],
-    ["让页面更高级一点", ["styles/theme.css", "index.html"], "提升整体质感"],
-  ];
-
-  it.each(cases)("「%s」产生可验证的文件变化", (prompt, expectedPaths, expectedSummary) => {
-    const state = stateFromPrompt("为杭州一家精品咖啡品牌做官网");
-    const result = deterministicEditPlan(state, prompt);
-    expect(result.plan.operations.length).toBeGreaterThan(0);
-    expect(result.plan.operations.map((item) => item.path)).toEqual(expect.arrayContaining(expectedPaths));
-    expect(result.summary.join("；")).toContain(expectedSummary);
-    expect(result.reply).toContain("已完成本次修改");
-  });
-
-  it("一次对话可同时执行背景色与主按钮色两项修改，且不误改按钮文案", async () => {
-    const state = stateFromPrompt("为杭州一家精品咖啡品牌做官网");
-    const originalHtml = state.files.find((file) => file.path === "index.html")?.content ?? "";
-    const originalCta = originalHtml.match(/data-cta="primary">([^<]+)/)?.[1]?.trim();
-    const result = deterministicEditPlan(state, "把首页背景改成米白色，主按钮改成深棕色");
-    const theme = result.plan.operations.find((item) => item.path === "styles/theme.css")?.content ?? "";
-    const html = result.plan.operations.find((item) => item.path === "index.html")?.content ?? originalHtml;
-    expect(theme).toContain("--bg: #f5f0e7;");
-    expect(theme).toContain("--accent: #6d442b;");
-    expect(theme).toContain("--accent-strong: #593823;");
-    expect(theme).toContain("--button-text: #ffffff;");
-    expect(theme).not.toContain("--accent: #f5f0e7;");
-    expect(result.summary).toEqual([
-      "页面背景调整为米白色（#f5f0e7）",
-      "主按钮调整为深棕色（#6d442b）",
-    ]);
-    expect(result.reply).toContain("页面背景调整为米白色（#f5f0e7）");
-    expect(result.reply).toContain("主按钮调整为深棕色（#6d442b）");
-    expect(result.reply).not.toContain("按钮文案");
-    expect(originalCta).toBeTruthy();
-    expect(html).toContain(`data-cta="primary">${originalCta}`);
-    expect(html).not.toContain("米白色");
-    expect(html).not.toContain("深棕色");
-  });
-
-  it("一次对话可组合样式、文案与区块新增，并各自写入摘要", () => {
-    const state = stateFromPrompt("为杭州一家精品咖啡品牌做官网");
-    const originalFile = state.files.find((file) => file.path === "index.html");
-    expect(originalFile?.content).toContain("预约咨询");
-    const result = deterministicEditPlan(state, "把主按钮文案改成“立即预约”，背景改成深灰色，增加客户评价区块");
-    const html = result.plan.operations.find((item) => item.path === "index.html")?.content ?? "";
-    const theme = result.plan.operations.find((item) => item.path === "styles/theme.css")?.content ?? "";
-    expect(html).toContain("立即预约");
-    expect(html).not.toContain("立即预约咨询");
-    expect(html).toContain('data-component="custom-testimonials"');
-    expect(theme).toContain("--bg: #252a30;");
-    expect(result.summary).toEqual(expect.arrayContaining([
-      "主按钮文案更新为“立即预约”",
-      "页面背景调整为深灰色（#252a30）",
-      "新增“客户评价”区块",
-    ]));
-  });
-
-  it("仅颜色描述不会进入文案分支，明确的文案指令仍可更新按钮", () => {
-    const state = stateFromPrompt("为杭州一家精品咖啡品牌做官网");
-    const originalFile = state.files.find((file) => file.path === "index.html");
-    const colorOnly = deterministicEditPlan(state, "主按钮改成深棕色");
-    expect(colorOnly.plan.operations.map((item) => item.path)).toContain("styles/theme.css");
-    expect(colorOnly.plan.operations.map((item) => item.path)).not.toContain("index.html");
-    expect(colorOnly.summary).toEqual(["主按钮调整为深棕色（#6d442b）"]);
-    expect(colorOnly.reply).not.toContain("文案");
-
-    const copyOnly = deterministicEditPlan(state, "主按钮文案改成“立即咨询”");
-    const html = copyOnly.plan.operations.find((item) => item.path === "index.html")?.content ?? "";
-    expect(copyOnly.summary).toEqual(["主按钮文案更新为“立即咨询”"]);
-    expect(html).toContain("立即咨询");
-    expect(html).not.toBe(originalFile?.content);
-  });
-
-  it("无法识别指令时不产生空操作，而是给出可执行建议", () => {
-    const state = stateFromPrompt("为杭州一家精品咖啡品牌做官网");
-    const result = deterministicEditPlan(state, "今天天气不错");
-    expect(result.plan.operations).toEqual([]);
-    expect(result.summary).toEqual([]);
-    expect(result.reply).toContain("还不能从这句话里确定");
-    expect(result.suggestions.length).toBeGreaterThan(0);
+    const renamed = await renameProject(state.project.id, OWNER, { name: "山屿咖啡新名" });
+    expect(renamed.project.name).toBe("山屿咖啡新名");
   });
 });
 
@@ -316,49 +191,46 @@ describe("版本回滚", () => {
   });
 });
 
-describe("AI 修改落盘与失败兜底", () => {
-  it("应用计划后生成新版本与对话回复", async () => {
+describe("AI 修改计划落盘", () => {
+  it("没有配置模型时不能排入修改任务", async () => {
     const state = await makeProject();
-    const { taskId } = await queueChatTask(state.project.id, OWNER, { content: "把首页背景改成米白色", provider: "mock" });
-    const plan = deterministicEditPlan(state, "把首页背景改成米白色");
+    await expect(queueChatTask(state.project.id, OWNER, { content: "把标题改一下" })).rejects.toThrow("尚未配置模型");
+  });
+
+  it("应用模型计划后生成新版本与对话回复", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    const state = await makeProject();
+    const { taskId } = await queueChatTask(state.project.id, OWNER, { content: "在首页增加注释" });
+    const index = state.files.find((file) => file.path === "index.html")!.content;
     const applied = await applyPlanToWorkspace({
       projectId: state.project.id,
       ownerId: OWNER,
       taskId,
-      prompt: "把首页背景改成米白色",
-      ...plan,
-      provider: "mock",
+      prompt: "在首页增加注释",
+      plan: {
+        name: state.project.name,
+        description: state.project.description,
+        projectType: "company_site",
+        summary: "在首页底部加入注释",
+        assistantMessage: "已更新首页。",
+        suggestions: ["继续调整按钮颜色"],
+        operations: [{ path: "index.html", type: "write", content: index.replace("</body>", "<!-- ai change --></body>") }],
+      },
+      summary: ["在首页底部加入注释"],
+      reply: "已更新首页。",
+      suggestions: ["继续调整按钮颜色"],
+      provider: "openai",
     });
-    expect(applied.changedFiles).toContain("styles/theme.css");
+    expect(applied.changedFiles).toContain("index.html");
     expect(applied.state.tasks.find((task) => task.id === taskId)?.status).toBe("completed");
     expect(applied.state.versions).toHaveLength(2);
-    expect(applied.state.files.find((file) => file.path === "styles/theme.css")?.source).toBe("ai");
-  });
-
-  it("组合指令通过对话任务只生成一个版本并保留正确颜色与按钮文案", async () => {
-    const state = await makeProject();
-    const prompt = "把首页背景改成米白色，主按钮改成深棕色";
-    const { taskId } = await queueChatTask(state.project.id, OWNER, { content: prompt, provider: "mock" });
-    const afterRun = await runChatTask(state.project.id, OWNER, taskId, { content: prompt, provider: "mock" });
-    const theme = afterRun.files.find((file) => file.path === "styles/theme.css")?.content ?? "";
-    const html = afterRun.files.find((file) => file.path === "index.html")?.content ?? "";
-    expect(afterRun.versions).toHaveLength(2);
-    expect(afterRun.tasks.find((task) => task.id === taskId)?.status).toBe("completed");
-    expect(theme).toContain("--bg: #f5f0e7;");
-    expect(theme).toContain("--accent: #6d442b;");
-    expect(theme).toMatch(/--button-text: (?:#ffffff|#fffaf2);/);
-    expect(html).not.toContain(">米白色<");
-    expect(html).not.toContain("米白色");
-    expect(html).not.toContain("深棕色");
-    const assistant = afterRun.messages.at(-1);
-    expect(assistant?.content).toContain("页面背景调整为米白色（#f5f0e7）");
-    expect(assistant?.content).toContain("主按钮调整为深棕色（#6d442b）");
-    expect(assistant?.content).not.toContain("按钮文案");
+    expect(applied.state.files.find((file) => file.path === "index.html")?.source).toBe("ai");
   });
 
   it("拒绝删除入口文件、空修改以及超限文件，旧项目保持不变", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
     const state = await makeProject();
-    const { taskId } = await queueChatTask(state.project.id, OWNER, { content: "测试", provider: "mock" });
+    const { taskId } = await queueChatTask(state.project.id, OWNER, { content: "测试" });
     const base = {
       projectId: state.project.id,
       ownerId: OWNER,
@@ -367,7 +239,7 @@ describe("AI 修改落盘与失败兜底", () => {
       summary: ["x"],
       reply: "x",
       suggestions: [],
-      provider: "mock" as const,
+      provider: "openai" as const,
     };
     await expect(applyPlanToWorkspace({
       ...base,
@@ -389,33 +261,29 @@ describe("AI 修改落盘与失败兜底", () => {
     expect(unchanged.versions).toHaveLength(1);
   });
 
-  it("对话修改遇到检查失败时任务标记 failed，旧文件不丢失", async () => {
+  it("任务失败时会记录错误信息并保留原文件", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
     const state = await makeProject();
-    const brokenCss = "body { color: #333;";
-    await applyFileOperation({
+    const queued = await queueChatTask(state.project.id, OWNER, { content: "测试失败路径" });
+    const failed = await markTaskFailed({
       projectId: state.project.id,
       ownerId: OWNER,
-      path: "styles/main.css",
-      content: brokenCss,
-      operation: "write",
+      taskId: queued.taskId,
+      message: "模型修改失败",
     });
-    const before = await loadWorkspace(state.project.id, OWNER);
-    const queued = await queueChatTask(state.project.id, OWNER, { content: "把首页背景改成米白色", provider: "mock" });
-    const result = await runChatTask(state.project.id, OWNER, queued.taskId, { content: "把首页背景改成米白色", provider: "mock" });
-    const task = result.tasks.find((item) => item.id === queued.taskId);
-    expect(task?.status).toBe("failed");
-    expect(task?.error).toContain("保留原项目");
-    expect(result.files).toEqual(before.files);
-    expect(result.messages.at(-1)?.content).toContain("原项目文件保持不变");
+    expect(failed.tasks.find((task) => task.id === queued.taskId)?.status).toBe("failed");
+    expect(failed.messages.at(-1)?.content).toContain("原项目文件保持不变");
+    expect(failed.files).toEqual(state.files);
   });
 
-  it("可取消尚未执行的任务，取消后不再写入文件", async () => {
+  it("可取消尚未执行的任务，取消后不再调用模型", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
     const state = await makeProject();
-    const queued = await queueChatTask(state.project.id, OWNER, { content: "把首页背景改成米白色", provider: "mock" });
+    const queued = await queueChatTask(state.project.id, OWNER, { content: "把首页背景改成米白色" });
     const cancelled = await cancelBuildTask(state.project.id, OWNER, queued.taskId);
     expect(cancelled.tasks.find((task) => task.id === queued.taskId)?.status).toBe("cancelled");
 
-    const afterRun = await runChatTask(state.project.id, OWNER, queued.taskId, { content: "把首页背景改成米白色", provider: "mock" });
+    const afterRun = await runChatTask(state.project.id, OWNER, queued.taskId, { content: "把首页背景改成米白色" });
     expect(afterRun.tasks.find((task) => task.id === queued.taskId)?.status).toBe("cancelled");
     expect(afterRun.files).toEqual(state.files);
   });

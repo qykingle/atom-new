@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { ModelNotConfiguredError, ModelRequestError } from "@/lib/ai/provider";
+import { ModelSettingsValidationError } from "@/lib/ai/model-settings";
 import { StorageConfigurationError, StoreConflictError } from "@/lib/db";
 import { ProjectNotFoundError, ProjectValidationError } from "@/lib/projects/service";
 import { PublishConfigurationError, PublishProviderError } from "@/lib/publish/vercel";
@@ -31,6 +33,9 @@ export function errorResponse(error: unknown): NextResponse {
   if (error instanceof ProjectValidationError || error instanceof PathValidationError) return json({ error: error.message }, 400);
   if (error instanceof StoreConflictError) return json({ error: error.message, retryable: true }, 409);
   if (error instanceof StorageConfigurationError) return json({ error: error.message }, 503);
+  if (error instanceof ModelNotConfiguredError) return json({ error: error.message, code: "MODEL_NOT_CONFIGURED" }, 400);
+  if (error instanceof ModelRequestError) return json({ error: error.message, code: "MODEL_REQUEST_FAILED" }, 502);
+  if (error instanceof ModelSettingsValidationError) return json({ error: error.message }, 400);
   if (error instanceof PublishConfigurationError) return json({ error: error.message, code: "PUBLISH_NOT_CONFIGURED" }, 503);
   if (error instanceof PublishProviderError) return json({ error: error.message, code: "PUBLISH_PROVIDER_ERROR" }, 502);
   console.error("[atoms-api] unexpected error:", error instanceof Error ? error.name : "unknown");

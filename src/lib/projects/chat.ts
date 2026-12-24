@@ -1,14 +1,13 @@
 import { nanoid } from "nanoid";
 import type { BuildPlan, BuildTask, SelectedElement, WorkspaceState } from "@/lib/types";
 import { editSiteWithModel } from "@/lib/ai/edit-site";
-import { resolveProvider, type ProviderChoice } from "@/lib/ai/provider";
+import { resolveProvider } from "@/lib/ai/provider";
 import {
   advanceTaskStep,
   applyPlanToWorkspace,
   cancelBuildTask,
   completeTaskWithoutChanges,
   createTaskSteps,
-  deterministicEditPlan,
   loadWorkspace,
   markTaskFailed,
   saveWorkspace,
@@ -17,14 +16,13 @@ import {
 
 export interface StartTaskInput {
   content: string;
-  provider?: ProviderChoice;
   selectedElement?: SelectedElement | null;
 }
 
 export async function queueChatTask(projectId: string, ownerId: string, input: StartTaskInput): Promise<{ state: WorkspaceState; taskId: string }> {
   const state = await loadWorkspace(projectId, ownerId);
+  const resolved = await resolveProvider();
   const taskId = `task_${nanoid(10)}`;
-  const resolved = resolveProvider(input.provider);
   const task: BuildTask = {
     id: taskId,
     prompt: input.content,
@@ -66,59 +64,35 @@ export async function runChatTask(projectId: string, ownerId: string, taskId: st
     const proposal = await editSiteWithModel({
       files: current.files,
       prompt: input.content,
-      provider: input.provider,
       selectedElement: input.selectedElement,
     });
-
-    let plan: BuildPlan;
-    let summary: string[];
-    let reply: string;
-    let suggestions: string[];
-    let provider = proposal.provider;
-    let note = proposal.fallbackNote;
-
-    if (proposal.operations.length > 0) {
-      plan = {
-        name: current.project.name,
-        description: current.project.description,
-        projectType: current.project.projectType,
-        summary: proposal.summary.join("；"),
-        operations: proposal.operations,
-        assistantMessage: proposal.reply,
-        suggestions: proposal.suggestions,
-      };
-      summary = proposal.summary;
-      reply = proposal.reply;
-      suggestions = proposal.suggestions;
-    } else {
-      const fallback = deterministicEditPlan(current, input.content, input.selectedElement);
-      plan = fallback.plan;
-      summary = fallback.summary;
-      reply = fallback.reply;
-      suggestions = fallback.suggestions;
-      provider = "mock";
-      if (proposal.usedFallback) {
-        note = proposal.fallbackNote;
-        summary = [...summary, "真实模型未产出可用修改，已由确定性引擎处理"];
-      }
-    }
 
     const latest = await loadWorkspace(projectId, ownerId);
     const latestTask = latest.tasks.find((task) => task.id === taskId);
     if (!latestTask || latestTask.status === "cancelled") return latest;
 
-    if (plan.operations.length === 0) {
+    if (proposal.operations.length === 0) {
       return completeTaskWithoutChanges({
         projectId,
         ownerId,
         taskId,
-        reply,
-        suggestions,
-        provider,
+        reply: proposal.reply || "模型没有返回文件修改，原项目保持不变。",
+        suggestions: proposal.suggestions,
+        provider: proposal.provider,
         selectedElement: input.selectedElement,
-        note,
+        note: proposal.summary.join("；") || "模型未返回文件修改",
       });
     }
+
+    const plan: BuildPlan = {
+      name: current.project.name,
+      description: current.project.description,
+      projectType: current.project.projectType,
+      summary: proposal.summary.join("；"),
+      operations: proposal.operations,
+      assistantMessage: proposal.reply,
+      suggestions: proposal.suggestions,
+    };
 
     await updateTaskProgress(projectId, ownerId, taskId, (task) => advanceTaskStep(task, 2, "正在应用文件变更并保留旧版本"));
 
@@ -126,22 +100,21 @@ export async function runChatTask(projectId: string, ownerId: string, taskId: st
     const taskBeforeApply = beforeApply.tasks.find((task) => task.id === taskId);
     if (!taskBeforeApply || taskBeforeApply.status === "cancelled") return beforeApply;
 
-    const finalReply = note ? `${reply}\n\n提示：${note}` : reply;
     const result = await applyPlanToWorkspace({
       projectId,
       ownerId,
       taskId,
       prompt: input.content,
       plan,
-      summary,
-      reply: finalReply,
-      suggestions,
-      provider,
+      summary: proposal.summary,
+      reply: proposal.reply,
+      suggestions: proposal.suggestions,
+      provider: proposal.provider,
       selectedElement: input.selectedElement,
     });
     return result.state;
   } catch (error) {
-    const message = error instanceof Error && error.message.includes("另一个请求") ? error.message : "修改流程未能完成，已保留原项目";
+    const message = error instanceof Error && error.message ? error.message : "修改流程未能完成，已保留原项目";
     try {
       return await markTaskFailed({ projectId, ownerId, taskId, message });
     } catch {

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runStaticChecks } from "@/lib/projects/runtime-check";
+import { renderSiteFiles } from "@/lib/projects/templates";
+import type { ProjectFile } from "@/lib/types";
+import { makeSiteDraft, makeSiteSpec, resetProviderEnv, useTemporaryStore } from "./fixtures";
 
 const { generateTextMock } = vi.hoisted(() => ({ generateTextMock: vi.fn() }));
 
@@ -10,104 +13,153 @@ vi.mock("ai", async (importOriginal) => {
 
 import { editSiteWithModel } from "@/lib/ai/edit-site";
 import { generateSite } from "@/lib/ai/build-site";
-import { resolveProvider } from "@/lib/ai/provider";
+import { ModelNotConfiguredError, ModelRequestError, providerStatus, resolveProvider } from "@/lib/ai/provider";
+import { clearStoredModelSettings, getModelSettingsView, saveModelSettings } from "@/lib/ai/model-settings";
+
+let cleanupStore: () => void;
 
 beforeEach(() => {
-  delete process.env.OPENAI_API_KEY;
-  delete process.env.AI_GATEWAY_API_KEY;
-  delete process.env.VERCEL_OIDC_TOKEN;
+  resetProviderEnv();
+  cleanupStore = useTemporaryStore().cleanup;
   generateTextMock.mockReset();
 });
 
 afterEach(() => {
-  delete process.env.OPENAI_API_KEY;
-  delete process.env.AI_GATEWAY_API_KEY;
-  delete process.env.VERCEL_OIDC_TOKEN;
+  cleanupStore();
+  resetProviderEnv();
 });
 
-describe("模型提供方解析", () => {
-  it("没有任何密钥时自动选择 Mock", () => {
-    const resolved = resolveProvider("auto");
-    expect(resolved.name).toBe("mock");
-    expect(resolved.model).toBeNull();
-    expect(resolved.configured).toBe(false);
-    expect(resolved.note).toContain("Mock");
+function filesFromFixture(): ProjectFile[] {
+  const now = new Date().toISOString();
+  return renderSiteFiles(makeSiteSpec()).map((file) => ({
+    ...file,
+    language: file.path.endsWith(".html") ? "html" : file.path.endsWith(".css") ? "css" : "text",
+    source: "ai" as const,
+    updatedAt: now,
+  }));
+}
+
+describe("模型设置", () => {
+  it("没有密钥时不再有 Mock 兜底，而是返回未配置状态", async () => {
+    await expect(resolveProvider()).rejects.toBeInstanceOf(ModelNotConfiguredError);
+    const status = await providerStatus();
+    expect(status.configured).toBe(false);
+    expect(status.mode).toBe("none");
+    expect(status.label).toContain("未配置");
   });
 
-  it("OpenAI、Gateway 和显式 Mock 的选择优先级正确", () => {
+  it("环境变量可以作为模型配置来源", async () => {
     process.env.OPENAI_API_KEY = "test-openai-key";
-    expect(resolveProvider("auto").name).toBe("openai");
-    expect(resolveProvider("mock").name).toBe("mock");
+    expect((await resolveProvider()).name).toBe("openai");
+    let status = await providerStatus();
+    expect(status.mode).toBe("openai");
+    expect(status.source).toBe("env");
 
     delete process.env.OPENAI_API_KEY;
     process.env.AI_GATEWAY_API_KEY = "test-gateway-key";
-    expect(resolveProvider("auto").name).toBe("gateway");
-    expect(resolveProvider("gateway").configured).toBe(true);
+    expect((await resolveProvider()).name).toBe("gateway");
+    status = await providerStatus();
+    expect(status.mode).toBe("gateway");
   });
 
-  it("显式选择 OpenAI 但没有密钥时降级为 Mock 并说明原因", () => {
-    const resolved = resolveProvider("openai");
-    expect(resolved.name).toBe("mock");
-    expect(resolved.note).toContain("OPENAI_API_KEY");
+  it("保存页面设置后生效，且状态视图不回传 API Key", async () => {
+    const secret = "sk-this-must-never-leave-the-server";
+    const view = await saveModelSettings({
+      provider: "openai",
+      model: "custom-model",
+      baseUrl: "https://example.com/v1",
+      apiKey: secret,
+    });
+    expect(view.configured).toBe(true);
+    expect(view.source).toBe("settings");
+    expect(view.model).toBe("custom-model");
+    expect(view.baseUrl).toBe("https://example.com/v1");
+    expect(view.hasSavedSettings).toBe(true);
+    expect(JSON.stringify(view)).not.toContain(secret);
+    expect(await getModelSettingsView()).toEqual(view);
+    expect((await resolveProvider()).name).toBe("openai");
+    expect(generateTextMock).not.toHaveBeenCalled();
+  });
+
+  it("首次保存必须填写 API Key，清除保存设置后回退到环境变量", async () => {
+    await expect(saveModelSettings({ provider: "openai", model: "custom-model" })).rejects.toThrow("API Key");
+    await saveModelSettings({ provider: "openai", model: "custom-model", apiKey: "saved-key" });
+    process.env.OPENAI_API_KEY = "env-key";
+    process.env.OPENAI_MODEL = "env-model";
+    expect((await providerStatus()).model).toBe("custom-model");
+
+    const cleared = await clearStoredModelSettings();
+    expect(cleared.configured).toBe(true);
+    expect(cleared.source).toBe("env");
+    expect(cleared.model).toBe("env-model");
+    expect(cleared.hasSavedSettings).toBe(false);
   });
 });
 
 describe("网站生成", () => {
-  it("无密钥时使用 Mock 完整生成可运行项目", async () => {
+  it("模型返回结构化蓝图后渲染出通过静态检查的多文件项目", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    generateTextMock.mockResolvedValue({ output: makeSiteDraft() });
     const result = await generateSite({ prompt: "为杭州一家精品咖啡品牌做官网" });
-    expect(result.provider).toBe("mock");
-    expect(result.fallbackUsed).toBe(false);
+    expect(result.provider).toBe("openai");
+    expect(generateTextMock).toHaveBeenCalledTimes(1);
     expect(result.files.some((file) => file.path === "index.html")).toBe(true);
     expect(runStaticChecks(result.files).ok).toBe(true);
   });
 
-  it("请求真实模型但未配置密钥时标记为回退", async () => {
-    const result = await generateSite({ prompt: "做一个活动落地页", provider: "openai" });
-    expect(result.provider).toBe("mock");
-    expect(result.fallbackUsed).toBe(true);
-    expect(result.fallbackNote).toContain("未配置 OPENAI_API_KEY");
+  it("未配置模型时不调用模型并提示去设置", async () => {
+    await expect(generateSite({ prompt: "做一个咖啡品牌官网" })).rejects.toBeInstanceOf(ModelNotConfiguredError);
     expect(generateTextMock).not.toHaveBeenCalled();
   });
 
-  it("真实模型请求失败时自动回退且不抛错", async () => {
+  it("模型请求失败时抛出错误，不再自动回退 Mock", async () => {
     process.env.OPENAI_API_KEY = "test-openai-key";
     generateTextMock.mockRejectedValueOnce(new Error("network down"));
-    const result = await generateSite({ prompt: "做一个轻量任务看板", provider: "openai" });
+    await expect(generateSite({ prompt: "做一个咖啡品牌官网" })).rejects.toBeInstanceOf(ModelRequestError);
     expect(generateTextMock).toHaveBeenCalledTimes(1);
-    expect(result.provider).toBe("mock");
-    expect(result.fallbackUsed).toBe(true);
-    expect(result.fallbackNote).toContain("真实模型请求失败");
-    expect(runStaticChecks(result.files).ok).toBe(true);
   });
 });
 
-describe("对话修改模型", () => {
-  it("模型请求失败时返回空操作与回退说明，由确定性引擎接管", async () => {
+describe("对话修改", () => {
+  it("模型返回文件操作后通过校验并返回修改摘要", async () => {
     process.env.OPENAI_API_KEY = "test-openai-key";
-    generateTextMock.mockRejectedValueOnce(new Error("timeout"));
-    const base = await generateSite({ prompt: "做一个咖啡品牌官网", provider: "mock" });
-    const now = new Date().toISOString();
-    const proposal = await editSiteWithModel({
-      files: base.files.map((file) => ({ ...file, language: "text", source: "ai" as const, updatedAt: now })),
-      prompt: "把背景改成米白色",
-      provider: "openai",
+    const files = filesFromFixture();
+    const index = files.find((file) => file.path === "index.html")!;
+    generateTextMock.mockResolvedValue({
+      output: {
+        summary: ["在首页底部加入注释"],
+        reply: "已完成修改。",
+        suggestions: ["继续调整颜色"],
+        operations: [{
+          path: "index.html",
+          type: "write",
+          content: index.content.replace("</body>", "<!-- edited by model --></body>"),
+          reason: "加入注释",
+        }],
+      },
     });
-    expect(proposal.provider).toBe("mock");
-    expect(proposal.operations).toEqual([]);
-    expect(proposal.usedFallback).toBe(true);
-    expect(proposal.fallbackNote).toContain("切换确定性引擎");
+
+    const proposal = await editSiteWithModel({ files, prompt: "在首页加一条注释" });
+    expect(proposal.provider).toBe("openai");
+    expect(proposal.summary).toEqual(["在首页底部加入注释"]);
+    expect(proposal.operations).toHaveLength(1);
+    expect(proposal.operations[0].path).toBe("index.html");
   });
 
-  it("Mock 模式不调用外部模型", async () => {
-    const base = await generateSite({ prompt: "做一个咖啡品牌官网", provider: "mock" });
-    const now = new Date().toISOString();
-    const proposal = await editSiteWithModel({
-      files: base.files.map((file) => ({ ...file, language: "text", source: "ai" as const, updatedAt: now })),
-      prompt: "把背景改成米白色",
-      provider: "mock",
+  it("模型中没有任何文件变化时不再调用确定性修改器", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    generateTextMock.mockResolvedValue({
+      output: { summary: [], reply: "不需要修改。", suggestions: [], operations: [] },
     });
-    expect(proposal.usedFallback).toBe(false);
+    const proposal = await editSiteWithModel({ files: filesFromFixture(), prompt: "保持现状" });
     expect(proposal.operations).toEqual([]);
-    expect(generateTextMock).not.toHaveBeenCalled();
+    expect(proposal.reply).toContain("不需要修改");
+    expect(generateTextMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("模型请求失败时保留原文件并抛出错误", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    generateTextMock.mockRejectedValueOnce(new Error("timeout"));
+    await expect(editSiteWithModel({ files: filesFromFixture(), prompt: "改一下标题" })).rejects.toBeInstanceOf(ModelRequestError);
   });
 });

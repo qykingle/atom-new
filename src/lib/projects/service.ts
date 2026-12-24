@@ -3,7 +3,6 @@ import type {
   BuildPlan,
   BuildTask,
   Deployment,
-  FileChange,
   Message,
   ProjectFile,
   ProjectType,
@@ -14,8 +13,7 @@ import type {
   WorkspaceState,
 } from "@/lib/types";
 import { getWorkspaceStore, StoreConflictError } from "@/lib/db";
-import { buildSiteSpec, type SiteSpec } from "./content";
-import { applyDeterministicEdit, buildDeterministicSpecSummary } from "./modifier";
+import type { SiteSpec } from "./content";
 import { renderSiteFiles } from "./templates";
 import { runStaticChecks } from "./runtime-check";
 import { languageFromPath, normalizeProjectPath, validateProjectFiles } from "@/lib/validation/paths";
@@ -27,8 +25,6 @@ export class ProjectNotFoundError extends Error {
 export class ProjectValidationError extends Error {
   constructor(message: string) { super(message); this.name = "ProjectValidationError"; }
 }
-
-export interface ServiceActor { ownerId: string; provider?: ProviderName; }
 
 function now(): string { return new Date().toISOString(); }
 
@@ -159,13 +155,14 @@ export async function createProject(input: {
   prompt: string;
   name?: string;
   projectType?: ProjectType;
-  provider?: ProviderName;
-  preset?: { spec: SiteSpec; files: Array<{ path: string; content: string }>; projectName: string; summary: string[]; assistantMessage: string; suggestions: string[] };
+  provider: ProviderName;
+  preset: { spec: SiteSpec; files: Array<{ path: string; content: string }>; projectName: string; summary: string[]; assistantMessage: string; suggestions: string[] };
 }): Promise<WorkspaceState> {
-  const spec = input.preset?.spec ?? buildSiteSpec(input.prompt);
+  const preset = input.preset;
+  const spec: SiteSpec = { ...preset.spec };
   if (input.projectType) spec.projectType = input.projectType;
   if (input.name) spec.brand = input.name;
-  const generated = input.preset && !input.name && !input.projectType ? input.preset.files : renderSiteFiles(spec);
+  const generated = !input.name && !input.projectType ? preset.files : renderSiteFiles(spec);
   const validation = runStaticChecks(generated);
   if (!validation.ok) throw new ProjectValidationError(validation.errors.join("；"));
 
@@ -179,7 +176,7 @@ export async function createProject(input: {
       id: projectId,
       ownerId: input.ownerId,
       description: spec.tagline,
-      name: input.name?.trim() || input.preset?.projectName || spec.brand,
+      name: input.name?.trim() || preset.projectName || spec.brand,
       prompt: input.prompt,
       projectType: spec.projectType,
       status: "ready",
@@ -204,7 +201,7 @@ export async function createProject(input: {
       id: taskId,
       prompt: input.prompt,
       status: "running",
-      provider: input.provider ?? "mock",
+      provider: input.provider,
       steps: createTaskSteps(["理解需求", "规划页面结构", "编写项目文件", "运行静态检查"]),
       filesChanged: [],
       resultSummary: [],
@@ -212,19 +209,19 @@ export async function createProject(input: {
       createdAt,
       completedAt: null,
     },
-    input.preset?.summary ?? buildDeterministicSpecSummary(spec),
+    preset.summary,
     files.map((file) => file.path),
   );
   const assistantMessage = appendMessage(stateWithoutVersion, {
     role: "assistant",
-    content: input.preset?.assistantMessage ?? `已完成「${stateWithoutVersion.project.name}」初版。\n\n我为你生成了可独立运行的 HTML/CSS/JS 项目，并完成移动端适配与基础交互。\n\n接下来可以直接在右侧预览，也可以继续用中文告诉我需要修改的地方。`,
+    content: preset.assistantMessage || `已完成「${stateWithoutVersion.project.name}」初版。\n\n我为你生成了可独立运行的 HTML/CSS/JS 项目，并完成移动端适配与基础交互。\n\n接下来可以直接在右侧预览，也可以继续用中文告诉我需要修改的地方。`,
     metadata: {
       taskId,
-      provider: input.provider ?? "mock",
+      provider: input.provider,
       filesChanged: files.map((file) => file.path),
       summary: completedTask.resultSummary,
       verification: "静态检查通过",
-      suggestions: input.preset?.suggestions ?? ["把首页背景改成米白色", "把主按钮改成深棕色", "增加客户评价区块"],
+      suggestions: preset.suggestions,
       kind: "task_result",
     },
   });
@@ -234,7 +231,7 @@ export async function createProject(input: {
   );
   const finalState: WorkspaceState = {
     ...stateWithoutVersion,
-    messages: [appendMessage(stateWithoutVersion, { role: "user", content: input.prompt, metadata: { kind: "chat", provider: input.provider ?? "mock" } }), assistantMessage],
+    messages: [appendMessage(stateWithoutVersion, { role: "user", content: input.prompt, metadata: { kind: "chat", provider: input.provider } }), assistantMessage],
     tasks: [completedTask],
     versions: [initialVersion],
     project: { ...stateWithoutVersion.project, currentVersionId: initialVersion.id, revision: 1, updatedAt: createdAt },
@@ -427,38 +424,6 @@ export async function applyPlanToWorkspace(input: {
   };
   await saveWorkspace(state, next);
   return { state: next, changedFiles };
-}
-
-export function deterministicEditPlan(state: WorkspaceState, prompt: string, selectedElement?: SelectedElement | null): { plan: BuildPlan; summary: string[]; reply: string; suggestions: string[] } {
-  const specSource = state.files.find((file) => file.path === "site.json")?.content;
-  const spec = buildSiteSpec(state.project.prompt);
-  if (specSource) {
-    try {
-      const parsed = JSON.parse(specSource) as { brand?: string; city?: string; industry?: string };
-      if (parsed.brand) spec.brand = parsed.brand;
-      if (parsed.city) spec.city = parsed.city;
-      if (parsed.industry) spec.industry = parsed.industry;
-    } catch { /* use generated spec */ }
-  }
-  const files = state.files.map((file) => ({ path: file.path, content: file.content }));
-  const edit = applyDeterministicEdit(spec, files, selectedElement?.selector ? `${prompt} ${selectedElement.selector}` : prompt);
-  const operations: FileChange[] = edit.files
-    .filter((file) => state.files.find((old) => old.path === file.path)?.content !== file.content)
-    .map((file) => ({ path: file.path, type: "write", content: file.content, reason: "根据对话修改项目文件" }));
-  return {
-    plan: {
-      name: state.project.name,
-      description: state.project.description,
-      projectType: state.project.projectType,
-      summary: edit.summary.join("；") || "未识别到可执行修改",
-      operations,
-      assistantMessage: edit.reply,
-      suggestions: edit.suggestions,
-    },
-    summary: edit.summary,
-    reply: edit.reply,
-    suggestions: edit.suggestions,
-  };
 }
 
 export function updateDeployment(state: WorkspaceState, deployment: Deployment): WorkspaceState {
