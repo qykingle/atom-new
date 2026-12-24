@@ -53,7 +53,8 @@ const EDIT_SYSTEM_PROMPT = `你是网站前端工程师。你会收到当前项�
 4. write 操作提供完整文件内容；delete 操作 content 为 null。
 5. 保持中文文案与现有视觉体系一致，保留已有功能。
 6. 只为完成用户要求所必需的文件返回操作，不要重新生成无关文件。
-7. 思考要简洁：直接确定最小修改方案，不要反复推翻或逐字试写完整代码；确认后尽快返回最终 JSON。`;
+7. 思考要简洁：直接确定最小修改方案，不要反复推翻或逐字试写完整代码；确认后尽快返回最终 JSON。
+8. suggestions 必须给出恰好 3 条基于本次修改结果的继续修改建议，具体、可执行、每条不超过 50 字；不要和刚完成的修改重复，不要空泛。`;
 
 const CREATIVE_SYSTEM_PROMPT = `你是资深创意前端工程师。这是一个从零开始的新项目：当前文件只是最小脚手架，不是要沿用的模板。请严格按照用户的创作需求，自由设计并实现一个完整可运行的 React 19 + Vite + Mantine 网页作品。
 硬性规则：
@@ -65,7 +66,21 @@ const CREATIVE_SYSTEM_PROMPT = `你是资深创意前端工程师。这是一个
 6. 网页游戏 / 互动工具：用 React state / effects 实现完整交互、计分或状态处理，并清理事件监听与定时器。不要用 localStorage / sessionStorage，它们会在沙盒预览里被拦截。
 7. 网页幻灯片：页数必须严格遵守用户明确要求，用户说 4 页就做 4 页、说 8 页就做 8 页，不能擅自改数量；用户没指定页数时才默认做 6-8 页。支持左右方向键 / 点击 / 空格翻页、页码或进度，以及全屏或演示模式入口；使用整屏构图，不要做成普通文章页。
 8. 保持一致、精致的视觉风格，并同时照顾移动端与桌面端。写完 TSX 后自己核对标签闭合、括号、import 与 export。
-9. 思考要简洁：先快速定下产品创意和实现方案，不要反复权衡或逐段试写代码；尽快开始输出最终 JSON。`;
+9. 思考要简洁：先快速定下产品创意和实现方案，不要反复权衡或逐段试写代码；尽快开始输出最终 JSON。
+10. suggestions 必须给出恰好 3 条基于这个作品和实现结果的继续修改建议，具体、可执行、每条不超过 50 字；不要空泛。`;
+
+
+function withThreeSuggestions(suggestions: string[], intent: "create" | "edit"): string[] {
+  const cleaned = [...new Set(suggestions.map((item) => item.trim()).filter(Boolean))].slice(0, 3);
+  const fallback = intent === "create"
+    ? ["调整整体配色和字体风格", "优化移动端适配", "继续补充页面内容和细节"]
+    : ["微调本次修改区域的文案", "调整配色或排版细节", "继续补充相关交互与内容"];
+  for (const item of fallback) {
+    if (cleaned.length >= 3) break;
+    if (!cleaned.includes(item)) cleaned.push(item);
+  }
+  return cleaned.slice(0, 3);
+}
 
 function applyOperations(source: Array<{ path: string; content: string }>, operations: FileChange[]): Array<{ path: string; content: string }> {
   const map = new Map(source.map((file) => [file.path, file.content]));
@@ -376,7 +391,7 @@ export async function editSiteWithModel(args: {
           operations: [],
           summary: first.summary,
           reply: first.reply || "模型没有返回文件修改，原项目保持不变。可以换一种更具体的说法再试。",
-          suggestions: first.suggestions,
+          suggestions: withThreeSuggestions(first.suggestions, intent),
           autoRepairCount: 0,
           verification: "未修改文件",
         };
@@ -431,6 +446,7 @@ export async function editSiteWithModel(args: {
       if (failure) {
         throw new Error(`修改后页面无法正常渲染；自动修复 ${repairCount} 次后仍未通过：${failure}`);
       }
+      suggestions = withThreeSuggestions(suggestions, intent);
 
       const operations = operationsForFinalDiff(args.files, working);
       const summary = Array.from(

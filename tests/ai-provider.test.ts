@@ -337,8 +337,10 @@ describe("自由生成", () => {
     expect(result.files.some((file) => file.path.includes("MarketingSite"))).toBe(false);
     expect(result.files.some((file) => file.path.includes("TaskBoardApp"))).toBe(false);
     expect(result.summary).toContain("生成贪吃蛇游戏页面");
+    expect(result.suggestions).toEqual(["加一个难度选择", "把画布改成霓虹风格", "调整整体配色和字体风格"]);
     const request = generateTextMock.mock.calls[0][0] as { system: string; prompt: string };
     expect(request.system).toContain("从零开始的新项目");
+    expect(request.system).toContain("suggestions 必须给出恰好 3 条");
     expect(request.prompt).toContain("网页游戏");
     expect(request.prompt).toContain("贪吃蛇");
   });

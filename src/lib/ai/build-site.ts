@@ -12,9 +12,10 @@ const BUILD_SYSTEM_PROMPT = `你是一名资深中文品牌与网站策划。请
 要求：
 1. 所有文案使用自然、具体、克制的中文，不要空泛套话，不要出现“Lorem ipsum”。
 2. 必须符合用户指定行业、城市、品牌、活动和项目类型；没有提到的信息自行合理补全。
-3. 数组长度是硬性上限：services 和 cases 各最多 6 条，stats 最多 4 条，process 最多 5 条，testimonials 最多 4 条，summary 最多 5 条，suggestions 最多 4 条。company_site 至少 3 个服务、3 个案例、3 条客户评价；landing_page 至少 3 个数据亮点、3 个流程；web_app 至少 3 个数据标签。
+3. 数组长度是硬性上限：services 和 cases 各最多 6 条，stats 最多 4 条，process 最多 5 条，testimonials 最多 4 条，summary 最多 5 条。company_site 至少 3 个服务、3 个案例、3 条客户评价；landing_page 至少 3 个数据亮点、3 个流程；web_app 至少 3 个数据标签。
 4. 根据品牌和活动气质主动选择 theme：warm、ink、blue、green、rose、sunset、violet、ocean 中挑最贴合的一套，不要默认总用 warm。
-5. 不要输出 HTML、Markdown 或代码块，只输出结构化字段。`;
+5. 不要输出 HTML、Markdown 或代码块，只输出结构化字段。
+6. suggestions 必须给出恰好 3 条基于用户需求和本次生成结果的继续修改建议，每条不超过 40 字，具体、可执行，不要空泛。`;
 
 export interface GeneratedSite {
   spec: SiteSpec;
@@ -163,7 +164,12 @@ export async function generateSite(args: {
           throw new Error(`生成结果无法渲染：${error instanceof Error ? error.message : "页面无法渲染"}`);
         }
         const reasoning = cleanReasoning(candidate.getReasoningText?.() ?? reasoningText);
-        const suggestions = output.suggestions.slice(0, 4);
+        const suggestions = [...new Set(output.suggestions.map((item) => item.trim()).filter(Boolean))].slice(0, 3);
+        const fallbackSuggestions = ["优化首屏文案", "调整页面配色", "增加常见问题区块"];
+        for (const item of fallbackSuggestions) {
+          if (suggestions.length >= 3) break;
+          if (!suggestions.includes(item)) suggestions.push(item);
+        }
         return {
           spec,
           files,
@@ -171,7 +177,7 @@ export async function generateSite(args: {
           projectName: output.name,
           summary: output.summary.slice(0, 5),
           assistantMessage: output.assistantMessage || `已完成「${output.brand}」首版网站，并生成真实可运行的项目文件。`,
-          suggestions: suggestions.length ? suggestions : ["优化首屏文案", "调整页面配色", "增加常见问题区块"],
+          suggestions,
           reasoning,
         };
       } catch (error) {

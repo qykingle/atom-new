@@ -95,6 +95,12 @@ export function ChatPanel({
     node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
   }
 
+  function applySuggestion(value: string) {
+    if (composerBlocked) return;
+    setDraft(value);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }
+
   async function submit(content: string) {
     const text = content.trim();
     if (text.length < 2 || sending || running || generationIncomplete) return;
@@ -193,7 +199,7 @@ export function ChatPanel({
           </div>
         ) : (
           state.messages.map((message) => (
-            <MessageBubble key={message.id} message={message} />
+            <MessageBubble key={message.id} message={message} onSuggestion={applySuggestion} />
           ))
         )}
           {latestTask ? (
@@ -597,7 +603,21 @@ function GenerationTurn({
   );
 }
 
-function MessageBubble({ message }: { message: Message }) {
+const DEFAULT_CONTINUE_SUGGESTIONS = ["调整整体配色与字体", "优化移动端显示效果", "继续补充内容和交互"];
+
+function continuationSuggestions(message: Message): string[] {
+  if (message.metadata.kind !== "task_result") return [];
+  const generated = message.metadata.suggestions ?? [];
+  return [...new Set([...generated, ...DEFAULT_CONTINUE_SUGGESTIONS])].slice(0, 3);
+}
+
+function MessageBubble({
+  message,
+  onSuggestion,
+}: {
+  message: Message;
+  onSuggestion: (value: string) => void;
+}) {
   if (message.role === "user") {
     return (
       <div className="atoms-fade-up flex justify-end gap-2">
@@ -624,6 +644,7 @@ function MessageBubble({ message }: { message: Message }) {
   }
 
   const metadata = message.metadata;
+  const suggestions = continuationSuggestions(message);
   return (
     <div className="atoms-fade-up flex gap-2">
       <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#efe2d1] text-[#8c512a]">
@@ -656,6 +677,23 @@ function MessageBubble({ message }: { message: Message }) {
           {metadata.provider ? <span className="rounded bg-[#f3eee6] px-1.5 py-0.5 uppercase">{metadata.provider}</span> : null}
           <span>{formatRelativeTime(message.createdAt)}</span>
         </div>
+        {suggestions.length > 0 ? (
+          <div className="mt-2.5 border-t border-[#f0e9de] pt-2.5">
+            <p className="mb-1.5 text-[10px] font-medium text-[#918474]">继续修改</p>
+            <div className="flex flex-wrap gap-1.5">
+              {suggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  onClick={() => onSuggestion(suggestion)}
+                  className="rounded-lg border border-[#e1d6c7] bg-[#fbf8f3] px-2.5 py-1 text-left text-[11px] text-[#725e4a] transition hover:border-[#c5a587] hover:text-[#864e27]"
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );
