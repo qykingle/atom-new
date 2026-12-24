@@ -15,3 +15,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## 本项目协作偏好
+
+- 2026-12-24：用户明确要求本项目默认走「轻量直改」，不再单独安排独立审查。实现与自检通过后可直接在当前正式工作区小步提交；不推送远端，除非用户另行要求。
