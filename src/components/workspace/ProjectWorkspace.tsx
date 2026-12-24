@@ -55,6 +55,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [chatWidth, setChatWidth] = useState(DEFAULT_CHAT_WIDTH);
   const [resizing, setResizing] = useState(false);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const advancingTaskId = useRef<string | null>(null);
 
   const showNotice = useCallback((next: Notice) => {
     setNotice(next);
@@ -172,6 +173,27 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
       clearInterval(timer);
     };
   }, [activeTaskId, activeTaskRunning, projectId, bumpPreview, showNotice]);
+
+  useEffect(() => {
+    if (!activeTaskId) return;
+    const task = state?.tasks.find((item) => item.id === activeTaskId);
+    if (!task || !isTaskActive(task.status) || task.awaitingStage !== "generate") return;
+    if (advancingTaskId.current === activeTaskId) return;
+    advancingTaskId.current = activeTaskId;
+    void (async () => {
+      try {
+        const payload = await apiRequest<{ state: WorkspaceState; started?: boolean }>(
+          `/api/projects/${projectId}/advance`,
+          { method: "POST" },
+        );
+        setState(payload.state);
+      } catch (error) {
+        advancingTaskId.current = null;
+        showNotice({ tone: "error", text: error instanceof Error ? error.message : "继续生成失败" });
+        setReloadKey((value) => value + 1);
+      }
+    })();
+  }, [activeTaskId, state, projectId, showNotice]);
 
   const handleRename = useCallback(
     async (name: string) => {

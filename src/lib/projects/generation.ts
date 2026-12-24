@@ -259,6 +259,8 @@ export async function runProjectGeneration(input: {
   prompt: string;
   name?: string;
   projectType?: ProjectType;
+  /** 分阶段运行：requirements 只做分析并落库；body 复用已存需求继续生成与校验。默认 full 兼容旧调用。 */
+  phase?: "requirements" | "body" | "full";
 }): Promise<WorkspaceState> {
   let state = await loadWorkspace(input.projectId, input.ownerId);
   const initialTask = state.tasks.find((task) => task.id === input.taskId);
@@ -279,56 +281,95 @@ export async function runProjectGeneration(input: {
     const planningTask = state.tasks.find((task) => task.id === input.taskId);
     if (!planningTask || !isInProgress(planningTask)) return state;
 
-    let analysis = null as Awaited<ReturnType<typeof analyzeGenerationRequirements>> | null;
-    try {
-      analysis = await analyzeGenerationRequirements({
-        prompt: input.prompt,
-        projectType: input.projectType ?? state.project.projectType,
-        creativeKind: generationMode === "freeform" ? creativeKind : undefined,
-      });
-    } catch (error) {
-      console.warn(`[atoms] 生成前需求分析失败，沿用原路由：${error instanceof Error ? error.message.slice(0, 120) : "未知错误"}`);
-    }
-    const analysisResult = analysis;
+    const phase = input.phase ?? "full";
     let targetProjectType = state.project.projectType;
-    if (analysisResult) {
-      if (generationMode === "template" && analysisResult.recommendedMode === "freeform") {
-        generationMode = "freeform";
-        creativeKind = analysisResult.creativeKind;
-      } else if (generationMode === "template") {
-        targetProjectType = analysisResult.projectType;
-        creativeKind = "website";
-      } else if (creativeKind === "website") {
-        creativeKind = analysisResult.creativeKind;
-      }
-      state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
-        if (!isInProgress(task)) return task;
-        return {
-          ...task,
-          problemSummary: analysisResult.problem,
-          requirements: analysisResult.requirements,
-          steps: task.steps.map((step, index) =>
-            index === 1
-              ? { ...step, detail: `已完成问题分析：${analysisResult.requirements.length} 条需求，正在生成…` }
-              : step,
-          ),
+    let analysisForPrompt: { problem: string; requirements: string[]; designNotes?: string } | null = null;
+
+    if (phase === "body") {
+      if (initialTask.problemSummary || initialTask.requirements?.length) {
+        analysisForPrompt = {
+          problem: initialTask.problemSummary ?? "",
+          requirements: initialTask.requirements ?? [],
+          designNotes: initialTask.designNotes,
         };
-      });
-      const routeSnapshot = await loadWorkspace(input.projectId, input.ownerId);
-      const routeUpdated: WorkspaceState = {
-        ...routeSnapshot,
-        project: {
-          ...routeSnapshot.project,
-          generationMode: generationMode as GenerationMode,
-          creativeKind,
-          projectType: generationMode === "template" ? targetProjectType : "web_app",
-        },
-      };
-      await saveWorkspace(routeSnapshot, routeUpdated);
-      state = routeUpdated;
+      }
+    } else {
+      state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) =>
+        advanceTaskStep(
+          task,
+          1,
+          "正在分析真实问题并拆解页面需求…",
+        ),
+      );
+      const planningTask = state.tasks.find((task) => task.id === input.taskId);
+      if (!planningTask || !isInProgress(planningTask)) return state;
+
+      let analysis = null as Awaited<ReturnType<typeof analyzeGenerationRequirements>> | null;
+      try {
+        analysis = await analyzeGenerationRequirements({
+          prompt: input.prompt,
+          projectType: input.projectType ?? state.project.projectType,
+          creativeKind: generationMode === "freeform" ? creativeKind : undefined,
+        });
+      } catch (error) {
+        console.warn(`[atoms] 生成前需求分析失败，沿用原路由：${error instanceof Error ? error.message.slice(0, 120) : "未知错误"}`);
+      }
+      const analysisResult = analysis;
+      if (analysisResult) {
+        if (generationMode === "template" && analysisResult.recommendedMode === "freeform") {
+          generationMode = "freeform";
+          creativeKind = analysisResult.creativeKind;
+        } else if (generationMode === "template") {
+          targetProjectType = analysisResult.projectType;
+          creativeKind = "website";
+        } else if (creativeKind === "website") {
+          creativeKind = analysisResult.creativeKind;
+        }
+        state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
+          if (!isInProgress(task)) return task;
+          return {
+            ...task,
+            problemSummary: analysisResult.problem,
+            requirements: analysisResult.requirements,
+            designNotes: analysisResult.designNotes,
+            steps: task.steps.map((step, index) =>
+              index === 1
+                ? { ...step, detail: `已完成问题分析：${analysisResult.requirements.length} 条需求，正在生成…` }
+                : step,
+            ),
+          };
+        });
+        const routeSnapshot = await loadWorkspace(input.projectId, input.ownerId);
+        const routeUpdated: WorkspaceState = {
+          ...routeSnapshot,
+          project: {
+            ...routeSnapshot.project,
+            generationMode: generationMode as GenerationMode,
+            creativeKind,
+            projectType: generationMode === "template" ? targetProjectType : "web_app",
+          },
+        };
+        await saveWorkspace(routeSnapshot, routeUpdated);
+        state = routeUpdated;
+      }
+      analysisForPrompt = analysisResult;
+
+      if (phase === "requirements") {
+        return await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
+          if (!isInProgress(task)) return task;
+          return {
+            ...task,
+            awaitingStage: "generate",
+            steps: task.steps.map((step, index) =>
+              index === 1 ? { ...step, detail: "需求分析完成，等待生成页面…" } : step,
+            ),
+          };
+        });
+      }
     }
-    const analysisText = analysisResult
-      ? `\n\n【问题分析与必须满足的需求】\n${analysisResult.problem}\n${analysisResult.requirements.map((item, index) => `${index + 1}. ${item}`).join("\n")}${analysisResult.designNotes ? `\n设计方向：${analysisResult.designNotes}` : ""}`
+
+    const analysisText = analysisForPrompt
+      ? `\n\n【问题分析与必须满足的需求】\n${analysisForPrompt.problem}\n${analysisForPrompt.requirements.map((item, index) => `${index + 1}. ${item}`).join("\n")}${analysisForPrompt.designNotes ? `\n设计方向：${analysisForPrompt.designNotes}` : ""}`
       : "";
     const generationPrompt = `${input.prompt}${analysisText}`;
 
@@ -495,10 +536,19 @@ export async function retryProjectGeneration(input: {
 
   const resolved = await resolveProvider();
   const task = makeGenerationTask(state.project.prompt, resolved.name);
+  const reused = state.tasks.find((item) => item.requirements?.length || item.problemSummary);
+  const reusedTask = reused
+    ? {
+        ...task,
+        problemSummary: reused.problemSummary,
+        requirements: reused.requirements?.slice(0, 4),
+        designNotes: reused.designNotes,
+      }
+    : task;
   const next = bumpProject(
-    { ...state, tasks: [task, ...state.tasks] },
+    { ...state, tasks: [reusedTask, ...state.tasks] },
     { status: "draft" },
   );
   await saveWorkspace(state, next);
-  return { state: next, taskId: task.id };
+  return { state: next, taskId: reusedTask.id };
 }

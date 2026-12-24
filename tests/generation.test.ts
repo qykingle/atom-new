@@ -25,7 +25,7 @@ vi.mock("@/lib/ai/requirement-analysis", async (importOriginal) => {
 
 import { createDraftProject, retryProjectGeneration, runProjectGeneration } from "@/lib/projects/generation";
 import { cancelBuildTask } from "@/lib/projects/chat";
-import { loadWorkspace } from "@/lib/projects/service";
+import { loadWorkspace, updateTaskProgress } from "@/lib/projects/service";
 import { ModelRequestError } from "@/lib/ai/provider";
 
 const OWNER = "ws_generation_owner_123456";
@@ -218,6 +218,74 @@ describe("异步项目生成", () => {
     expect(final.tasks[0].problemSummary).toContain("搜索首页");
     expect(final.project.generationMode).toBe("freeform");
     expect(final.project.creativeKind).toBe("app");
+  });
+
+  it("需求分析与代码生成分成两个独立阶段，重试直接复用已保存的需求", async () => {
+    analyzeRequirementsMock.mockResolvedValueOnce({
+      problem: "做一个可以计分和重开的贪吃蛇网页游戏",
+      requirements: ["方向键控制贪吃蛇移动", "吃到食物后计分", "撞到边界或自己后结束并重开"],
+      recommendedMode: "freeform",
+      projectType: "web_app",
+      creativeKind: "game",
+      designNotes: "",
+    });
+    const prompt = "做一个贪吃蛇网页游戏，有方向键和计分";
+    const state = await createDraftProject({ ownerId: OWNER, prompt });
+    const first = await runProjectGeneration({
+      projectId: state.project.id,
+      ownerId: OWNER,
+      taskId: state.tasks[0].id,
+      prompt,
+      phase: "requirements",
+    });
+    expect(analyzeRequirementsMock).toHaveBeenCalledTimes(1);
+    expect(generateFreeformMock).not.toHaveBeenCalled();
+    expect(first.tasks[0].awaitingStage).toBe("generate");
+    expect(first.tasks[0].requirements).toHaveLength(3);
+
+    // 模拟 /advance：清除等待标记后，用新的函数调用进入 body 阶段。
+    const cleared = await updateTaskProgress(state.project.id, OWNER, state.tasks[0].id, (task) => ({
+      ...task,
+      awaitingStage: null,
+    }));
+    expect(cleared.tasks[0].awaitingStage).toBeNull();
+    generateFreeformMock.mockRejectedValueOnce(
+      new ModelRequestError("No object generated: could not parse the response."),
+    );
+    const failed = await runProjectGeneration({
+      projectId: state.project.id,
+      ownerId: OWNER,
+      taskId: state.tasks[0].id,
+      prompt,
+      phase: "body",
+    });
+    expect(failed.tasks[0].status).toBe("failed");
+    expect(analyzeRequirementsMock).toHaveBeenCalledTimes(1);
+
+    const retry = await retryProjectGeneration({ projectId: state.project.id, ownerId: OWNER });
+    expect(retry.state.tasks[0].requirements).toEqual(first.tasks[0].requirements);
+    expect(retry.state.tasks[0].problemSummary).toBe(first.tasks[0].problemSummary);
+
+    const scaffold = renderFreeformScaffold({ name: "贪吃蛇", prompt, kind: "game" });
+    generateFreeformMock.mockResolvedValueOnce({
+      files: scaffold,
+      provider: "openai",
+      summary: ["生成贪吃蛇游戏页面"],
+      assistantMessage: "已生成。",
+      suggestions: [],
+      description: "贪吃蛇网页游戏",
+      reasoning: null,
+    });
+    const final = await runProjectGeneration({
+      projectId: state.project.id,
+      ownerId: OWNER,
+      taskId: retry.taskId,
+      prompt,
+      phase: "body",
+    });
+    expect(analyzeRequirementsMock).toHaveBeenCalledTimes(1);
+    expect(final.tasks.find((task) => task.id === retry.taskId)?.status).toBe("completed");
+    expect(final.project.status).toBe("ready");
   });
 
   it("自由网站生成失败时，原本可走模板的活动页自动用活动页模板保底", async () => {

@@ -102,6 +102,10 @@ export interface BuildTask {
   problemSummary?: string;
   /** 由问题分析推导出来的具体需求；生成时也会一并带给模型。 */
   requirements?: string[];
+  /** 需求分析已完成并落库；等待客户端再发一次独立请求继续写代码/校验。 */
+  awaitingStage?: "generate" | null;
+  /** 需求分析给出的简短设计方向，续跑时一起带进提示词。 */
+  designNotes?: string;
   createdAt: string;
   completedAt: string | null;
 }
