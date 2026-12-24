@@ -5,7 +5,7 @@ export function HeroArtwork() {
   return (
     <div
       aria-hidden="true"
-      className="atoms-hero-art relative mb-7 h-[190px] w-full overflow-hidden sm:h-[232px]"
+      className="atoms-hero-art relative mb-7 h-[190px] w-full overflow-hidden sm:h-[232px] lg:mb-5 lg:h-[clamp(160px,22vh,200px)]"
     >
       <div className="atoms-hero-grid" />
       <div className="atoms-hero-scan" />

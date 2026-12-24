@@ -193,8 +193,8 @@ export function ProjectHome() {
   }
 
   return (
-    <div className="min-h-dvh bg-[#f8f7f3] text-[#1d1b17]">
-      <div className="lg:grid lg:min-h-dvh lg:grid-cols-[240px_minmax(0,1fr)]">
+    <div className="min-h-dvh bg-[#f8f7f3] text-[#1d1b17] lg:h-dvh lg:overflow-hidden">
+      <div className="lg:grid lg:h-dvh lg:min-h-0 lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="hidden min-h-dvh flex-col border-r border-[#e8e4da] bg-[#f3f1eb] lg:flex">
           <Link href="/" className="flex h-14 items-center gap-2.5 border-b border-[#e8e4da] px-4">
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#1b1916] text-[#f8f4ec]">
@@ -255,7 +255,7 @@ export function ProjectHome() {
           </div>
         </aside>
 
-        <div className="flex min-h-dvh min-w-0 flex-col">
+        <div className="flex min-h-dvh min-w-0 flex-col lg:h-dvh lg:min-h-0">
           <header className="flex h-14 items-center justify-between border-b border-[#e8e4da] px-4 lg:hidden">
             <Link href="/" className="flex items-center gap-2 text-[15px] font-semibold">
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#1b1916] text-[#f8f4ec]">
@@ -269,13 +269,16 @@ export function ProjectHome() {
             </Link>
           </header>
 
-          <main className="mx-auto flex w-full max-w-[920px] flex-1 flex-col px-5 pb-16 pt-10 sm:px-8 lg:pt-20">
+          <main
+            className="mx-auto flex w-full max-w-[920px] flex-1 flex-col px-5 pb-16 pt-10 sm:px-8 lg:min-h-0 lg:overflow-y-auto lg:pb-2 lg:pt-2"
+            style={{ justifyContent: "safe center" }}
+          >
             <div className="flex min-h-7 items-center justify-end gap-2 text-[11px] text-[#8b857a]">
               <span className={`h-1.5 w-1.5 rounded-full ${modelConfigured ? "bg-[#4e8965]" : "bg-[#c07c3e]"}`} />
               {status ? (modelConfigured ? `${status.ai.label} · ${status.ai.model}` : "尚未配置模型") : "正在检查模型配置…"}
             </div>
 
-            <section className="mx-auto w-full max-w-[720px] pt-10 sm:pt-14">
+            <section className="mx-auto w-full max-w-[720px] pt-10 sm:pt-14 lg:pt-1">
               <HeroArtwork />
 
               <div className="text-center">
