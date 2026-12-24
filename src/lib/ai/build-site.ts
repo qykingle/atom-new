@@ -191,10 +191,10 @@ export async function generateSite(args: {
   }
 
   const message = NoObjectGeneratedError.isInstance(lastError)
-    ? `所有可用模型返回的站点结构都不符合模板要求（${summarizeSchemaIssue(lastError)}），本次没有写入文件。请再试一次，或到模型设置填写自己的 API Key。`
+    ? `当前模型返回的站点结构都不符合模板要求（${summarizeSchemaIssue(lastError)}），本次没有写入文件。请再试一次，或到模型设置填写自己的 API Key。`
     : modelRequestMessage(
         new Error(failures.join("；")),
-        "所有可用模型都没能生成网站。请检查「我的模型」的接口地址或模型名后重试。",
+        "当前模型没能生成网站。请检查模型设置里的接口地址或模型名后重试。",
       );
   throw new ModelRequestError(message, { reasoning: cleanReasoning(lastReasoning) ?? undefined });
 }

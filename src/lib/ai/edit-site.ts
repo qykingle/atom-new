@@ -7,14 +7,14 @@ import { normalizeProjectPath } from "@/lib/validation/paths";
 import { ModelNotConfiguredError, ModelRequestError, modelRequestMessage, resolveModelAttempts } from "./provider";
 
 const editResponseSchema = z.object({
-  summary: z.array(z.string().max(100)).max(6),
-  reply: z.string().max(800),
-  suggestions: z.array(z.string().max(50)).max(4),
+  summary: z.array(z.string().max(100)).max(6).default([]),
+  reply: z.string().max(800).default(""),
+  suggestions: z.array(z.string().max(50)).max(4).default([]),
   operations: z.array(z.object({
     path: z.string().max(180),
     type: z.enum(["write", "delete"]),
-    content: z.string().max(512 * 1024).nullable(),
-    reason: z.string().max(120).nullable(),
+    content: z.string().max(512 * 1024).nullable().optional(),
+    reason: z.string().max(120).nullable().optional(),
   })).max(12),
 });
 
@@ -39,8 +39,9 @@ export interface EditProposal {
 type EditResponse = z.infer<typeof editResponseSchema>;
 type EditCandidate = Awaited<ReturnType<typeof resolveModelAttempts>>[number];
 const MAX_PREVIEW_REPAIR_ATTEMPTS = 3;
-const MODEL_REQUEST_TIMEOUT_MS = 60_000;
-const TOTAL_GENERATION_BUDGET_MS = 150_000;
+const MODEL_REQUEST_TIMEOUT_MS = 90_000;
+const TOTAL_GENERATION_BUDGET_MS = 300_000;
+const MAX_EDIT_OUTPUT_TOKENS = 32_000;
 
 const EDIT_SYSTEM_PROMPT = `你是网站前端工程师。你会收到当前项目的真实文件和用户的中文修改要求。请返回最小必要的一组文件操作。
 硬性规则：
@@ -49,7 +50,8 @@ const EDIT_SYSTEM_PROMPT = `你是网站前端工程师。你会收到当前项�
 3. 修改必须真实落地到文件，不允许只回复建议。
 4. write 操作提供完整文件内容；delete 操作 content 为 null。
 5. 保持中文文案与现有视觉体系一致，保留已有功能。
-6. 只为完成用户要求所必需的文件返回操作，不要重新生成无关文件。`;
+6. 只为完成用户要求所必需的文件返回操作，不要重新生成无关文件。
+7. 思考要简洁：直接确定最小修改方案，不要反复推翻或逐字试写完整代码；确认后尽快返回最终 JSON。`;
 
 const CREATIVE_SYSTEM_PROMPT = `你是资深创意前端工程师。这是一个从零开始的新项目：当前文件只是最小脚手架，不是要沿用的模板。请严格按照用户的创作需求，自由设计并实现一个完整可运行的 React 19 + Vite + Mantine 网页作品。
 硬性规则：
@@ -60,7 +62,8 @@ const CREATIVE_SYSTEM_PROMPT = `你是资深创意前端工程师。这是一个
 5. 页面必须在首屏直接呈现可操作、可阅读的核心内容，中文界面；不要显示“正在生成”之类的占位文案，也不要用 alert 代替主界面。
 6. 网页游戏 / 互动工具：用 React state / effects 实现完整交互、计分或状态处理，并清理事件监听与定时器。不要用 localStorage / sessionStorage，它们会在沙盒预览里被拦截。
 7. 网页幻灯片：页数必须严格遵守用户明确要求，用户说 4 页就做 4 页、说 8 页就做 8 页，不能擅自改数量；用户没指定页数时才默认做 6-8 页。支持左右方向键 / 点击 / 空格翻页、页码或进度，以及全屏或演示模式入口；使用整屏构图，不要做成普通文章页。
-8. 保持一致、精致的视觉风格，并同时照顾移动端与桌面端。写完 TSX 后自己核对标签闭合、括号、import 与 export。`;
+8. 保持一致、精致的视觉风格，并同时照顾移动端与桌面端。写完 TSX 后自己核对标签闭合、括号、import 与 export。
+9. 思考要简洁：先快速定下产品创意和实现方案，不要反复权衡或逐段试写代码；尽快开始输出最终 JSON。`;
 
 function applyOperations(source: Array<{ path: string; content: string }>, operations: FileChange[]): Array<{ path: string; content: string }> {
   const map = new Map(source.map((file) => [file.path, file.content]));
@@ -100,6 +103,8 @@ function projectContext(files: Array<{ path: string; content: string }>): string
     .slice(0, 120_000);
 }
 
+class ModelTimeoutError extends Error {}
+
 async function requestEditOutput(
   candidate: EditCandidate,
   prompt: string,
@@ -116,6 +121,7 @@ async function requestEditOutput(
     prompt,
     temperature: 0.25,
     maxRetries: 0,
+    maxOutputTokens: MAX_EDIT_OUTPUT_TOKENS,
     output: Output.object({ schema: editResponseSchema }),
   };
   if (!onReasoning) {
@@ -139,7 +145,7 @@ async function requestEditOutput(
     const rawFull = candidate.getReasoningText?.() ?? "";
     if (rawFull.length > rawReasoningLength) {
       // DeepSeek 等兼容接口的 reasoning_content 可能不会进入 AI SDK 的 fullStream，
-      // 只被原始 SSE 捕获到；这里也要刷新空闲计时，否则持续思考 60 秒也会被误杀。
+      // 只被原始 SSE 捕获到；这里也要刷新空闲计时，否则持续思考会被误判为超时。
       rawReasoningLength = rawFull.length;
       touch();
     }
@@ -155,8 +161,8 @@ async function requestEditOutput(
     progressChain = progressChain.then(() => onWriting(codeChars)).catch(() => {});
   };
   const timer = setInterval(() => { flush(); flushCode(); }, 700);
-  // 流式响应时按“多少秒没有新片段”判断超时，避免模型思考/生成超过 60 秒就被误杀；
-  // 仍保留整个任务的 150 秒总预算。
+  // 流式响应时按“多少秒没有新片段”判断超时，避免模型思考/生成稍长就被误杀；
+  // 仍保留整个任务的总预算。
   const controller = new AbortController();
   let abortCause: "idle" | "total" | null = null;
   const hardTimer = setTimeout(() => {
@@ -187,9 +193,9 @@ async function requestEditOutput(
     return output;
   } catch (error) {
     if (abortCause === "idle") {
-      throw new Error(`模型连续 ${Math.round(MODEL_REQUEST_TIMEOUT_MS / 1000)} 秒没有返回新内容，本次请求已超时。`);
+      throw new ModelTimeoutError(`模型连续 ${Math.round(MODEL_REQUEST_TIMEOUT_MS / 1000)} 秒没有返回新内容，本次请求已超时。`);
     }
-    if (abortCause === "total") throw new Error("本次生成已超过时间预算。");
+    if (abortCause === "total") throw new ModelTimeoutError("本次生成已超过时间预算。");
     throw error;
   } finally {
     clearInterval(timer);
@@ -199,7 +205,7 @@ async function requestEditOutput(
   }
 }
 
-/** 结构化输出偶发被截断或不是合法 JSON 时，同候选再试一次，不急着降级到下一个模型。 */
+/** 结构化输出被截断/不合法，或流式请求意外空闲超时时，同模型自动再试一次。 */
 async function requestEditOutputResilient(
   candidate: EditCandidate,
   prompt: string,
@@ -207,14 +213,22 @@ async function requestEditOutputResilient(
   deadline: number,
   onReasoning?: (text: string) => void | Promise<void>,
   onWriting?: (chars: number) => void | Promise<void>,
-  onRetry?: () => void | Promise<void>,
+  onRetry?: (reason: "parse" | "timeout") => void | Promise<void>,
 ): Promise<EditResponse> {
   try {
     return await requestEditOutput(candidate, prompt, systemPrompt, deadline, onReasoning, onWriting);
   } catch (error) {
-    if (!NoObjectGeneratedError.isInstance(error)) throw error;
-    await onRetry?.();
-    return requestEditOutput(candidate, prompt, systemPrompt, deadline, onReasoning, onWriting);
+    const timedOut = error instanceof ModelTimeoutError;
+    if (!NoObjectGeneratedError.isInstance(error) && !timedOut) throw error;
+    if (NoObjectGeneratedError.isInstance(error)) {
+      const cause = error.cause instanceof Error ? error.cause.message.slice(0, 140) : "unknown";
+      console.warn(`[atoms] 模型结构化输出解析失败，准备自动重试：finish=${error.finishReason ?? "unknown"}；chars=${error.text?.length ?? 0}；cause=${cause}`);
+    }
+    await onRetry?.(timedOut ? "timeout" : "parse");
+    const retryPrompt = timedOut
+      ? prompt
+      : `${prompt}\n\n上一次返回的 JSON 无法解析。请立即重新返回一个完整、合法的 JSON 对象：不要用 Markdown 代码围栏，不要添加解释文字，不要省略字段，思考尽量简短。`;
+    return requestEditOutput(candidate, retryPrompt, systemPrompt, deadline, onReasoning, onWriting);
   }
 }
 
@@ -308,9 +322,14 @@ export async function editSiteWithModel(args: {
       const writingSink = args.onStage
         ? (chars: number) => report(`思考完成，正在编写页面代码（已生成 ${chars} 字）…`)
         : undefined;
-      const retryLabel = args.onReasoning
-        ? () => args.onReasoning?.({ text: "", startNew: true, label: "模型输出解析失败 · 正在重试" })
-        : undefined;
+      const retryNotice = async (reason: "parse" | "timeout") => {
+        await args.onReasoning?.({
+          text: "",
+          startNew: true,
+          label: reason === "timeout" ? "模型没有响应 · 正在重试" : "模型输出解析失败 · 正在重试",
+        });
+        await report(reason === "timeout" ? "模型这段时间没有返回新内容，正在自动重试…" : "模型输出无法解析，正在自动重试…");
+      };
       const first = await requestEditOutputResilient(
         candidate,
         basePrompt,
@@ -318,7 +337,7 @@ export async function editSiteWithModel(args: {
         deadline,
         reasoningSink,
         writingSink,
-        retryLabel,
+        retryNotice,
       );
       const firstOperations = operationsFromOutput(first);
       if (firstOperations.length === 0) {
@@ -362,7 +381,7 @@ export async function editSiteWithModel(args: {
           deadline,
           args.onReasoning ? (text: string) => args.onReasoning?.({ text }) : undefined,
           writingSink,
-          retryLabel,
+          retryNotice,
         );
         const repairOperations = operationsFromOutput(repaired);
         if (repairOperations.length === 0) {
@@ -431,7 +450,7 @@ export async function editSiteWithModel(args: {
   const failureSummary = failures.join("；");
   throw new ModelRequestError(
     failureSummary
-      ? modelRequestMessage(new Error(failureSummary), "所有可用模型都未能完成修改，原项目保持不变。请检查「我的模型」的接口地址或模型名后重试。")
-      : "所有可用模型均未返回结果，原项目保持不变，请稍后重试。",
+      ? modelRequestMessage(new Error(failureSummary), "当前模型未能完成修改，原项目保持不变。请检查模型设置里的接口地址或模型名后重试。")
+      : "当前模型没有返回结果，原项目保持不变，请稍后重试。",
   );
 }
