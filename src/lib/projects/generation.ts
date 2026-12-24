@@ -1,5 +1,5 @@
 import { nanoid } from "nanoid";
-import type { BuildTask, ProjectType, WorkspaceState } from "@/lib/types";
+import type { BuildTask, Message, ProjectType, WorkspaceState } from "@/lib/types";
 import { getWorkspaceStore } from "@/lib/db";
 import { generateSite, type GeneratedSite } from "@/lib/ai/build-site";
 import { resolveProvider } from "@/lib/ai/provider";
@@ -67,6 +67,13 @@ export async function createDraftProject(input: {
   const resolved = await resolveProvider();
   const createdAt = now();
   const task = makeGenerationTask(input.prompt, resolved.name);
+  const userMessage: Message = {
+    id: `msg_${nanoid(12)}`,
+    role: "user",
+    content: input.prompt,
+    metadata: { kind: "chat", provider: resolved.name },
+    createdAt,
+  };
   const state: WorkspaceState = {
     schemaVersion: 1,
     project: {
@@ -86,7 +93,7 @@ export async function createDraftProject(input: {
       updatedAt: createdAt,
     },
     files: [],
-    messages: [],
+    messages: [userMessage],
     tasks: [task],
     versions: [],
     deployments: [],
@@ -119,11 +126,6 @@ function buildCompletedState(
     changedFiles: files.map((file) => file.path),
     files: files.map((file) => ({ path: file.path, content: file.content })),
   });
-  const userMessage = appendMessage(state, {
-    role: "user",
-    content: input.prompt,
-    metadata: { kind: "chat", provider: generated.provider },
-  });
   const assistantMessage = appendMessage(state, {
     role: "assistant",
     content: generated.assistantMessage || `已完成「${state.project.name}」初版。\n\n我为你生成了可独立运行的 HTML/CSS/JS 项目，并完成移动端适配与基础交互。\n\n接下来可以直接在右侧预览，也可以继续用中文告诉我需要修改的地方。`,
@@ -140,7 +142,7 @@ function buildCompletedState(
   return {
     ...state,
     files,
-    messages: [...state.messages, userMessage, assistantMessage],
+    messages: [...state.messages, assistantMessage],
     tasks: state.tasks.map((item) => item.id === taskId ? completedTask : item),
     versions: [...state.versions, version],
     project: {

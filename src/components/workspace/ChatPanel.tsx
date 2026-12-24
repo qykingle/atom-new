@@ -8,6 +8,8 @@ import {
   AlertCircle,
   Bot,
   Check,
+  ChevronDown,
+  ChevronUp,
   Circle,
   Code2,
   FileCode2,
@@ -67,6 +69,11 @@ export function ChatPanel({
   );
   const latestTask = activeTask ?? state.tasks[0] ?? null;
   const running = Boolean(activeTask && isTaskActive(activeTask.status));
+  const generationIncomplete = state.versions.length === 0;
+  const composerBlocked = running || generationIncomplete;
+  const generationDone = latestTask?.steps.filter((step) => step.status === "completed").length ?? 0;
+  const generationTotal = latestTask?.steps.length ?? 0;
+  const generationPercent = generationTotal > 0 ? Math.round((generationDone / generationTotal) * 100) : 0;
   const assistantLabel = status?.ai.label ?? "AI 助手";
 
   useEffect(() => {
@@ -77,7 +84,7 @@ export function ChatPanel({
 
   async function submit(content: string) {
     const text = content.trim();
-    if (text.length < 2 || sending || running) return;
+    if (text.length < 2 || sending || running || generationIncomplete) return;
     setSending(true);
     setError(null);
     try {
@@ -118,11 +125,37 @@ export function ChatPanel({
           </div>
         </div>
         <span className="hidden shrink-0 rounded-full border border-[#e3d9ca] bg-[#faf6ef] px-2.5 py-1 text-[10px] font-medium text-[#7d6f5f] sm:inline-flex">
-          {state.files.length} 个文件
+          {generationIncomplete
+            ? latestTask
+              ? latestTask.status === "failed"
+                ? "生成失败"
+                : latestTask.status === "cancelled"
+                  ? "已停止生成"
+                  : `持续构建 · ${generationDone}/${generationTotal} 步`
+              : "准备生成"
+            : `${state.files.length} 个文件`}
         </span>
       </div>
 
-      {latestTask ? (
+      {generationIncomplete && latestTask ? (
+        <div className="shrink-0 border-b border-[#eee4d5] bg-[#fffaf3] px-4 py-2">
+          <div className="flex items-center justify-between gap-2 text-[10px] text-[#8e7d6a]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-[#855830]">
+              {running ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+              {running ? "持续构建" : latestTask.status === "failed" ? "生成失败" : latestTask.status === "cancelled" ? "生成已停止" : "生成"}
+            </span>
+            <span>{generationDone} / {generationTotal} 步</span>
+          </div>
+          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#eee3d4]">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${latestTask.status === "failed" ? "bg-[#c26758]" : running ? "bg-[#a86434]" : "bg-[#819c87]"}`}
+              style={{ width: `${running ? Math.max(generationPercent, 8) : generationPercent}%` }}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {latestTask && !generationIncomplete ? (
         <TaskCard
           task={latestTask}
           isActive={running && latestTask.id === activeTaskId}
@@ -132,7 +165,7 @@ export function ChatPanel({
       ) : null}
 
       <div ref={scrollRef} className="atoms-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
-        {state.messages.length === 0 ? (
+        {state.messages.length === 0 && !generationIncomplete ? (
           <div className="rounded-2xl border border-dashed border-[#d9cfc0] bg-[#fbf8f2] px-4 py-6">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#f1e3d3] text-[#8e502a]">
               <Sparkles className="h-4 w-4" />
@@ -159,6 +192,9 @@ export function ChatPanel({
             <MessageBubble key={message.id} message={message} onSuggestion={applySuggestion} />
           ))
         )}
+        {generationIncomplete && latestTask ? (
+          <GenerationTurn task={latestTask} cancelling={cancelling} onCancel={() => void cancel()} />
+        ) : null}
       </div>
 
       <div className="shrink-0 border-t border-[#e7ded1] bg-[#fffaf4] px-3 pb-3 pt-2.5 sm:px-4">
@@ -208,7 +244,7 @@ export function ChatPanel({
           </div>
         ) : null}
 
-        {!running && state.messages.length > 0 ? (
+        {!composerBlocked && state.messages.length > 0 ? (
           <div className="atoms-scrollbar mb-2 flex gap-1.5 overflow-x-auto pb-0.5">
             {QUICK_PROMPTS.slice(0, 4).map((prompt) => (
               <button
@@ -236,8 +272,14 @@ export function ChatPanel({
             }}
             rows={3}
             maxLength={4000}
-            disabled={running}
-            placeholder={running ? "当前任务正在执行，完成后可继续输入…" : "描述你想怎么修改网站，Enter 发送，Shift + Enter 换行"}
+            disabled={composerBlocked}
+            placeholder={
+              running
+                ? "当前任务正在执行，完成后可继续输入…"
+                : generationIncomplete
+                  ? "网站尚未生成完成，暂时不能发送修改。"
+                  : "描述你想怎么修改网站，Enter 发送，Shift + Enter 换行"
+            }
             className="block max-h-40 min-h-[64px] w-full resize-none bg-transparent px-2 py-1.5 text-sm leading-6 text-[#2b251f] outline-none placeholder:text-[#a69d91] disabled:cursor-not-allowed disabled:opacity-65"
             aria-label="给 AI 的修改指令"
           />
@@ -264,11 +306,11 @@ export function ChatPanel({
             <button
               type="button"
               onClick={() => void submit(draft)}
-              disabled={running || sending || draft.trim().length < 2}
+              disabled={composerBlocked || sending || draft.trim().length < 2}
               className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#2a251f] px-3 text-xs font-semibold text-[#fffaf2] transition hover:bg-[#40362d] disabled:bg-[#c9c0b4]"
             >
               {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <SendHorizontal className="h-3.5 w-3.5" />}
-              {running ? "生成中" : sending ? "发送中" : "发送修改"}
+              {running ? "生成中" : generationIncomplete ? "等待生成" : sending ? "发送中" : "发送修改"}
             </button>
           </div>
         </div>
@@ -370,6 +412,109 @@ function StepRow({ step }: { step: TaskStep }) {
         {step.detail && step.status === "running" ? <span className="text-[#9a8977]"> · {step.detail}</span> : null}
       </span>
     </li>
+  );
+}
+
+function GenerationTurn({
+  task,
+  cancelling,
+  onCancel,
+}: {
+  task: BuildTask;
+  cancelling: boolean;
+  onCancel: () => void;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const active = isTaskActive(task.status);
+  const failed = task.status === "failed";
+  const cancelled = task.status === "cancelled";
+  const doneCount = task.steps.filter((step) => step.status === "completed").length;
+  const total = task.steps.length;
+  const tone = failed
+    ? "border-[#e8c0b8] bg-[#fff8f5]"
+    : cancelled
+      ? "border-[#ddd5ca] bg-[#fbf9f5]"
+      : "border-[#eadccb] bg-[#fffdf9]";
+
+  return (
+    <div className="atoms-fade-up flex gap-2">
+      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#e6eee9] text-[#39705a]">
+        <Bot className="h-3.5 w-3.5" />
+      </span>
+      <div className="min-w-0 max-w-[94%] flex-1">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-semibold text-[#3a3128]">Atoms 工程师</span>
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[9px] font-medium ${
+              active
+                ? "bg-[#f5e7d5] text-[#8e5c32]"
+                : failed
+                  ? "bg-[#fbe6e1] text-[#a34538]"
+                  : "bg-[#eeebe4] text-[#7c7264]"
+            }`}
+          >
+            {active ? "正在生成" : failed ? "生成失败" : cancelled ? "已停止" : "已完成"}
+          </span>
+        </div>
+
+        <div className={`mt-1.5 rounded-2xl rounded-tl-md border px-3 py-2.5 ${tone}`}>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((value) => !value)}
+            className="flex w-full items-center justify-between gap-2 text-left"
+          >
+            <span className="text-[11px] font-medium text-[#5c4d3e]">
+              已处理 {doneCount} / {total} 步
+            </span>
+            {expanded ? (
+              <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#948776]" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#948776]" />
+            )}
+          </button>
+
+          <p className="mt-1 text-[11px] leading-5 text-[#7d7163]">
+            {active
+              ? "正在按步骤生成网站，进度会实时更新。"
+              : failed
+                ? "这次生成没有完成，没有写入不完整的文件。"
+                : cancelled
+                  ? "已停止生成，没有写入任何文件。"
+                  : "生成已完成，正在切换到预览。"}
+          </p>
+
+          {expanded ? (
+            <ul className="mt-2 space-y-1.5 border-t border-[#f0e8dc] pt-2">
+              {task.steps.map((step) => (
+                <StepRow key={step.id} step={step} />
+              ))}
+            </ul>
+          ) : null}
+
+          {active ? (
+            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#f0e8dc] pt-2.5">
+              <span className="text-[10px] text-[#9a8c7b]">生成完成后会自动显示右侧预览</span>
+              <button
+                type="button"
+                onClick={onCancel}
+                disabled={cancelling}
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-[#dcbfa2] bg-white px-2 text-[11px] font-medium text-[#7f4d29] transition hover:bg-[#fff7ee] disabled:opacity-60"
+              >
+                {cancelling ? <Loader2 className="h-3 w-3 animate-spin" /> : <Square className="h-2.5 w-2.5 fill-current" />}
+                停止生成
+              </button>
+            </div>
+          ) : null}
+
+          {failed && task.error ? (
+            <p className="mt-2 break-words rounded-md bg-white/75 px-2 py-1.5 text-[10px] leading-4 text-[#9c3e31]">
+              {task.error}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </div>
   );
 }
 

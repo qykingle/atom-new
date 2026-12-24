@@ -12,7 +12,7 @@ import {
   type WorkspaceMode,
 } from "@/lib/client/workspace";
 import { WorkspaceHeader } from "./WorkspaceHeader";
-import { ProjectGenerationView } from "./ProjectGenerationView";
+import { GenerationPreviewPanel } from "./GenerationPreviewPanel";
 import { ChatPanel } from "./ChatPanel";
 import { PreviewPanel } from "./PreviewPanel";
 import { CodePanel } from "./CodePanel";
@@ -176,19 +176,6 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     [projectId, bumpPreview, showNotice],
   );
 
-  const handleCancelGeneration = useCallback(
-    async (taskId: string) => {
-      const payload = await apiRequest<{ state: WorkspaceState }>(
-        `/api/projects/${projectId}/tasks/${taskId}/cancel`,
-        { method: "POST" },
-      );
-      setState(payload.state);
-      setActiveTaskId(null);
-      bumpPreview();
-    },
-    [projectId, bumpPreview],
-  );
-
   const applyState = useCallback(
     (next: WorkspaceState, options?: { preview?: boolean }) => {
       setState(next);
@@ -237,18 +224,6 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const { project } = state;
 
-  if (state.versions.length === 0) {
-    return (
-      <ProjectGenerationView
-        projectId={projectId}
-        state={state}
-        status={status}
-        task={activeTask ?? state.tasks[0] ?? null}
-        onCancel={handleCancelGeneration}
-      />
-    );
-  }
-
   return (
     <div className="flex min-h-dvh flex-col overflow-x-hidden bg-[#f7f4ee] text-[#211d17] lg:h-dvh lg:overflow-hidden">
       <WorkspaceHeader
@@ -280,26 +255,30 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         </section>
         <section className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-[#f7f4ee]">
           {mode === "preview" ? (
-            <PreviewPanel
-              projectId={projectId}
-              project={project}
-              previewStamp={previewStamp}
-              selectedElement={selectedElement}
-              selectionMode={selectionMode}
-              onToggleSelectionMode={() => setSelectionMode((value) => !value)}
-              onSelectElement={(element) => {
-                setSelectedElement(element);
-                setSelectionMode(false);
-                showNotice({ tone: "info", text: "已选中页面元素，可在左侧描述你想怎么改" });
-              }}
-              onClearSelection={() => {
-                setSelectedElement(null);
-                setSelectionMode(false);
-              }}
-              onRefresh={bumpPreview}
-              onIssue={(issue) => setPreviewIssues((items) => [...items.slice(-49), issue])}
-              onCopyUrl={(text) => showNotice({ tone: "success", text })}
-            />
+            state.versions.length === 0 ? (
+              <GenerationPreviewPanel task={activeTask ?? state.tasks[0] ?? null} />
+            ) : (
+              <PreviewPanel
+                projectId={projectId}
+                project={project}
+                previewStamp={previewStamp}
+                selectedElement={selectedElement}
+                selectionMode={selectionMode}
+                onToggleSelectionMode={() => setSelectionMode((value) => !value)}
+                onSelectElement={(element) => {
+                  setSelectedElement(element);
+                  setSelectionMode(false);
+                  showNotice({ tone: "info", text: "已选中页面元素，可在左侧描述你想怎么改" });
+                }}
+                onClearSelection={() => {
+                  setSelectedElement(null);
+                  setSelectionMode(false);
+                }}
+                onRefresh={bumpPreview}
+                onIssue={(issue) => setPreviewIssues((items) => [...items.slice(-49), issue])}
+                onCopyUrl={(text) => showNotice({ tone: "success", text })}
+              />
+            )
           ) : null}
           {mode === "code" ? (
             <CodePanel

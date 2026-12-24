@@ -48,6 +48,9 @@ describe("异步项目生成", () => {
     expect(state.project.status).toBe("draft");
     expect(state.files).toEqual([]);
     expect(state.versions).toEqual([]);
+    expect(state.messages).toHaveLength(1);
+    expect(state.messages[0].role).toBe("user");
+    expect(state.messages[0].content).toBe("为杭州一家精品咖啡品牌做官网");
     expect(state.tasks).toHaveLength(1);
     expect(state.tasks[0].status).toBe("analyzing");
     expect(generateSiteMock).not.toHaveBeenCalled();
