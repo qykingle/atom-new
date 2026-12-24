@@ -30,6 +30,8 @@ export function summarizeState(state: WorkspaceState): ProjectSummary {
     description: state.project.description,
     projectType: state.project.projectType,
     status: state.project.status,
+    generationMode: state.project.generationMode,
+    creativeKind: state.project.creativeKind,
     publishedUrl: state.project.publishedUrl,
     fileCount: state.files.length,
     createdAt: state.project.createdAt,

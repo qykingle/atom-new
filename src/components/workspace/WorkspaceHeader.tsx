@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import type { Project } from "@/lib/types";
+import { projectDisplayLabel } from "@/lib/projects/content";
 import type { SaveState, WorkspaceMode } from "@/lib/client/workspace";
 
 const MODES: Array<{ id: WorkspaceMode; label: string; icon: typeof Eye }> = [
@@ -31,12 +32,6 @@ const MODES: Array<{ id: WorkspaceMode; label: string; icon: typeof Eye }> = [
   { id: "versions", label: "Versions", icon: History },
   { id: "publish", label: "Publish", icon: Rocket },
 ];
-
-const PROJECT_TYPES: Record<Project["projectType"], string> = {
-  company_site: "企业官网",
-  landing_page: "活动落地页",
-  web_app: "工作台应用",
-};
 
 interface WorkspaceHeaderProps {
   project: Project;
@@ -145,7 +140,7 @@ export function WorkspaceHeader({
               </button>
             )}
             <span className="hidden rounded-full border border-[#e2d8ca] bg-[#faf7f2] px-2 py-0.5 text-[10px] font-medium text-[#7c7266] md:inline-flex">
-              {PROJECT_TYPES[project.projectType]}
+              {projectDisplayLabel(project)}
             </span>
           </div>
         </div>

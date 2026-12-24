@@ -13,7 +13,8 @@ const BUILD_SYSTEM_PROMPT = `你是一名资深中文品牌与网站策划。请
 1. 所有文案使用自然、具体、克制的中文，不要空泛套话，不要出现“Lorem ipsum”。
 2. 必须符合用户指定行业、城市、品牌、活动和项目类型；没有提到的信息自行合理补全。
 3. 数组长度是硬性上限：services 和 cases 各最多 6 条，stats 最多 4 条，process 最多 5 条，testimonials 最多 4 条，summary 最多 5 条，suggestions 最多 4 条。company_site 至少 3 个服务、3 个案例、3 条客户评价；landing_page 至少 3 个数据亮点、3 个流程；web_app 至少 3 个数据标签。
-4. 不要输出 HTML、Markdown 或代码块，只输出结构化字段。`;
+4. 根据品牌和活动气质主动选择 theme：warm、ink、blue、green、rose、sunset、violet、ocean 中挑最贴合的一套，不要默认总用 warm。
+5. 不要输出 HTML、Markdown 或代码块，只输出结构化字段。`;
 
 export interface GeneratedSite {
   spec: SiteSpec;

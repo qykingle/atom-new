@@ -1,4 +1,4 @@
-import { generateText, Output } from "ai";
+import { generateText, NoObjectGeneratedError, Output } from "ai";
 import { z } from "zod";
 import type { FileChange, ProjectFile, ProviderName, SelectedElement } from "@/lib/types";
 import { runStaticChecks } from "@/lib/projects/runtime-check";
@@ -32,7 +32,7 @@ export interface EditProposal {
 
 type EditResponse = z.infer<typeof editResponseSchema>;
 type EditCandidate = Awaited<ReturnType<typeof resolveModelAttempts>>[number];
-const MAX_PREVIEW_REPAIR_ATTEMPTS = 2;
+const MAX_PREVIEW_REPAIR_ATTEMPTS = 3;
 
 const EDIT_SYSTEM_PROMPT = `你是网站前端工程师。你会收到当前项目的真实文件和用户的中文修改要求。请返回最小必要的一组文件操作。
 硬性规则：
@@ -42,6 +42,17 @@ const EDIT_SYSTEM_PROMPT = `你是网站前端工程师。你会收到当前项�
 4. write 操作提供完整文件内容；delete 操作 content 为 null。
 5. 保持中文文案与现有视觉体系一致，保留已有功能。
 6. 只为完成用户要求所必需的文件返回操作，不要重新生成无关文件。`;
+
+const CREATIVE_SYSTEM_PROMPT = `你是资深创意前端工程师。这是一个从零开始的新项目：当前文件只是最小脚手架，不是要沿用的模板。请严格按照用户的创作需求，自由设计并实现一个完整可运行的 React 19 + Vite + Mantine 网页作品。
+硬性规则：
+1. 只改写 src/App.tsx 和 src/styles.css；必须保留 index.html、package.json、vite.config.ts、tsconfig.json、src/main.tsx、src/theme.ts 不变。不要新建其他 .tsx/.ts 组件或数据文件；所有子组件、数据、工具函数都写在 src/App.tsx 内。
+2. 只能使用已安装的依赖：react、react-dom、@mantine/core、@mantine/hooks、lucide-react。不要新增依赖，不要引用远程字体、图片、脚本或外部接口。
+3. src/App.tsx 必须完整包含 export default function App() { ... } 的整个实现；不能只写 import 或注释占位，不能只写一个空壳。所有 import 的组件、函数、图标都必须真实存在于已安装的包中，不要虚构 hook（例如 useFullscreen）。
+4. write 操作必须提供完整文件内容。只需要返回 src/App.tsx 与 src/styles.css 的完整文件（最多 2 个 write 操作）。不要只给代码片段；不要只改文案或保留占位页。
+5. 页面必须在首屏直接呈现可操作、可阅读的核心内容，中文界面；不要显示“正在生成”之类的占位文案，也不要用 alert 代替主界面。
+6. 网页游戏 / 互动工具：用 React state / effects 实现完整交互、计分或状态处理，并清理事件监听与定时器。不要用 localStorage / sessionStorage，它们会在沙盒预览里被拦截。
+7. 网页幻灯片：至少做 6 页，支持左右方向键 / 点击 / 空格翻页、页码或进度，以及全屏或演示模式入口；使用整屏构图，不要做成普通文章页。
+8. 保持一致、精致的视觉风格，并同时照顾移动端与桌面端。写完 TSX 后自己核对标签闭合、括号、import 与 export。`;
 
 function applyOperations(source: Array<{ path: string; content: string }>, operations: FileChange[]): Array<{ path: string; content: string }> {
   const map = new Map(source.map((file) => [file.path, file.content]));
@@ -56,6 +67,13 @@ function applyOperations(source: Array<{ path: string; content: string }>, opera
     map.set(path, operation.content);
   }
   return Array.from(map, ([path, content]) => ({ path, content }));
+}
+
+export function applyFileOperations(
+  source: Array<{ path: string; content: string }>,
+  operations: FileChange[],
+): Array<{ path: string; content: string }> {
+  return applyOperations(source, operations);
 }
 
 function operationsFromOutput(output: EditResponse): FileChange[] {
@@ -74,17 +92,31 @@ function projectContext(files: Array<{ path: string; content: string }>): string
     .slice(0, 120_000);
 }
 
-async function requestEditOutput(candidate: EditCandidate, prompt: string): Promise<EditResponse> {
+async function requestEditOutput(candidate: EditCandidate, prompt: string, systemPrompt: string): Promise<EditResponse> {
   const { output } = await generateText({
     model: candidate.model,
-    system: EDIT_SYSTEM_PROMPT,
+    system: systemPrompt,
     prompt,
     temperature: 0.25,
-    ...(candidate.source === "free" ? { maxOutputTokens: 16_000 } : {}),
+    ...(candidate.source === "free" ? { maxOutputTokens: 24_000 } : {}),
     output: Output.object({ schema: editResponseSchema }),
   });
   if (!output) throw new Error("模型返回了空结果");
   return output;
+}
+
+/** 结构化输出偶发被截断或不是合法 JSON 时，同候选再试一次，不急着降级到下一个模型。 */
+async function requestEditOutputResilient(
+  candidate: EditCandidate,
+  prompt: string,
+  systemPrompt: string,
+): Promise<EditResponse> {
+  try {
+    return await requestEditOutput(candidate, prompt, systemPrompt);
+  } catch (error) {
+    if (!NoObjectGeneratedError.isInstance(error)) throw error;
+    return requestEditOutput(candidate, prompt, systemPrompt);
+  }
 }
 
 async function validateEditedFiles(files: Array<{ path: string; content: string }>): Promise<string | null> {
@@ -121,12 +153,12 @@ function repairPrompt(input: {
   failure: string;
   attempt: number;
 }): string {
-  return `用户原始修改要求：${input.originalPrompt}${input.selected}
+  return `用户的原始需求：${input.originalPrompt}${input.selected}
 
-你上一次的修改应用后，页面在真实渲染检查中失败了：
+你上一次给出的文件操作应用后，页面在真实渲染检查中失败了：
 ${input.failure}
 
-请直接修复这个问题。常见原因是：导入了不存在的组件或导出、把组件写成了占位内容、组件 render 时抛错、页面返回空内容。请检查相关文件并返回实际修复操作，不要只解释。write 操作必须是完整文件内容，并保留用户的原始需求和已完成的内容。
+请直接修复这个问题。常见原因是：导入了不存在的组件或导出、src/App.tsx 没有 export default、App.tsx 只写了 import 或注释占位、JSX/TSX 语法写坏、组件 render 时抛错、页面返回空内容。请把完整实现写进 src/App.tsx，不要新建组件文件或只写占位。请检查相关文件并返回实际修复操作，不要只解释。write 操作必须是完整文件内容，并保留用户的原始需求和已完成的内容。修复后逐项确认：默认导出存在、导入都存在、标签括号完整。
 这是第 ${input.attempt}/${MAX_PREVIEW_REPAIR_ATTEMPTS} 次自动修复。
 
 当前项目文件（包含上一次失败的修改）：
@@ -137,6 +169,8 @@ export async function editSiteWithModel(args: {
   files: ProjectFile[];
   prompt: string;
   selectedElement?: SelectedElement | null;
+  /** create 用于从最小脚手架自由生成；默认 edit 是现有项目上的最小修改。 */
+  intent?: "edit" | "create";
 }): Promise<EditProposal> {
   const candidates = await resolveModelAttempts();
   if (candidates.length === 0) {
@@ -146,12 +180,14 @@ export async function editSiteWithModel(args: {
     ? `\n用户在预览中选中的元素：${JSON.stringify(args.selectedElement)}。如果用户说“这里/这个按钮/这个区块”，优先修改该元素对应的内容或样式。`
     : "";
   const usesReact = args.files.some((file) => file.path === "src/main.tsx");
-  const basePrompt = `用户修改要求：${args.prompt}${selected}\n\n当前项目文件：${projectContext(args.files)}`;
+  const intent = args.intent ?? "edit";
+  const systemPrompt = intent === "create" ? CREATIVE_SYSTEM_PROMPT : EDIT_SYSTEM_PROMPT;
+  const basePrompt = `${intent === "create" ? "用户创作需求" : "用户修改要求"}：${args.prompt}${selected}\n\n当前项目文件：${projectContext(args.files)}`;
 
   let lastError: unknown = new Error("没有模型返回结果");
   for (const candidate of candidates) {
     try {
-      const first = await requestEditOutput(candidate, basePrompt);
+      const first = await requestEditOutputResilient(candidate, basePrompt, systemPrompt);
       const firstOperations = operationsFromOutput(first);
       if (firstOperations.length === 0) {
         return {
@@ -174,7 +210,7 @@ export async function editSiteWithModel(args: {
 
       while (failure && repairCount < MAX_PREVIEW_REPAIR_ATTEMPTS) {
         repairCount += 1;
-        const repaired = await requestEditOutput(
+        const repaired = await requestEditOutputResilient(
           candidate,
           repairPrompt({
             originalPrompt: args.prompt,
@@ -183,6 +219,7 @@ export async function editSiteWithModel(args: {
             failure,
             attempt: repairCount,
           }),
+          systemPrompt,
         );
         const repairOperations = operationsFromOutput(repaired);
         if (repairOperations.length === 0) {

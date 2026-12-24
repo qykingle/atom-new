@@ -2,9 +2,11 @@ import { nanoid } from "nanoid";
 import type { BuildTask, Message, ProjectType, WorkspaceState } from "@/lib/types";
 import { getWorkspaceStore } from "@/lib/db";
 import { generateSite, type GeneratedSite } from "@/lib/ai/build-site";
+import { generateFreeformSite, type GeneratedFreeform } from "@/lib/ai/freeform";
 import { ModelRequestError, resolveProvider } from "@/lib/ai/provider";
 import { validateProjectFiles } from "@/lib/validation/paths";
 import { inferProjectType } from "./content";
+import { classifyGenerationRoute } from "./generation-route";
 import { runStaticChecks } from "./runtime-check";
 import { renderSiteFiles } from "./templates";
 import {
@@ -66,6 +68,8 @@ export async function createDraftProject(input: {
 }): Promise<WorkspaceState> {
   const resolved = await resolveProvider();
   const createdAt = now();
+  const inferredType = input.projectType ?? inferProjectType(input.prompt);
+  const route = classifyGenerationRoute(input.prompt, inferredType);
   const task = makeGenerationTask(input.prompt, resolved.name);
   const userMessage: Message = {
     id: `msg_${nanoid(12)}`,
@@ -82,9 +86,11 @@ export async function createDraftProject(input: {
       description: "",
       name: provisionalName(input.prompt, input.name),
       prompt: input.prompt,
-      projectType: input.projectType ?? inferProjectType(input.prompt),
+      projectType: route.mode === "freeform" ? "web_app" : inferredType,
       status: "draft",
       framework: "react-vite-mantine",
+      generationMode: route.mode,
+      creativeKind: route.kind,
       currentVersionId: null,
       revision: 1,
       publishedUrl: null,
@@ -155,6 +161,8 @@ function buildCompletedState(
       description: generated.spec.tagline,
       projectType: generated.spec.projectType,
       status: "ready",
+      generationMode: "template",
+      creativeKind: "website",
       currentVersionId: version.id,
       revision: state.project.revision + 1,
       updatedAt: now(),
@@ -181,6 +189,65 @@ async function markGenerationFailed(
   return next;
 }
 
+function buildFreeformCompletedState(
+  state: WorkspaceState,
+  taskId: string,
+  input: { prompt: string; name?: string },
+  generated: GeneratedFreeform,
+  kind: NonNullable<WorkspaceState["project"]["creativeKind"]>,
+): WorkspaceState {
+  const validation = runStaticChecks(generated.files);
+  if (!validation.ok) throw new ProjectValidationError(validation.errors.join("；"));
+  const checked = validateProjectFiles(generated.files);
+  if (checked.errors.length > 0) throw new ProjectValidationError(checked.errors.join("；"));
+  const files = checked.files.map((file) => toProjectFile(file.path, file.content, "ai"));
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task) throw new ProjectValidationError("生成任务不存在");
+  const summary = generated.summary.length ? generated.summary : ["按需求自由生成网页作品"];
+  const completedTask = finishTask(task, summary, files.map((file) => file.path));
+  const version = createVersion(state, {
+    name: `自由生成：${input.prompt.slice(0, 18)}`,
+    summary: summary.join("；") || "按需求自由生成的网页作品",
+    source: "ai",
+    changedFiles: files.map((file) => file.path),
+    files: files.map((file) => ({ path: file.path, content: file.content })),
+  });
+  const assistantMessage = appendMessage(state, {
+    role: "assistant",
+    content:
+      generated.assistantMessage ||
+      "已按你的需求自由生成一个可运行的作品，没有套用固定站点模板。可以在右侧直接预览和操作。",
+    metadata: {
+      taskId,
+      provider: generated.provider,
+      filesChanged: files.map((file) => file.path),
+      summary,
+      verification: "自由生成 · 静态检查与页面渲染通过",
+      suggestions: generated.suggestions,
+      kind: "task_result",
+    },
+  });
+  return {
+    ...state,
+    files,
+    messages: [...state.messages, assistantMessage],
+    tasks: state.tasks.map((item) => (item.id === taskId ? completedTask : item)),
+    versions: [...state.versions, version],
+    project: {
+      ...state.project,
+      name: input.name?.trim() || state.project.name,
+      description: generated.description,
+      projectType: "web_app",
+      status: "ready",
+      generationMode: "freeform",
+      creativeKind: kind,
+      currentVersionId: version.id,
+      revision: state.project.revision + 1,
+      updatedAt: now(),
+    },
+  };
+}
+
 export async function runProjectGeneration(input: {
   projectId: string;
   ownerId: string;
@@ -194,38 +261,58 @@ export async function runProjectGeneration(input: {
   if (!initialTask || !isInProgress(initialTask)) return state;
 
   try {
+    const fallbackRoute = classifyGenerationRoute(input.prompt, input.projectType ?? state.project.projectType);
+    const generationMode = state.project.generationMode ?? fallbackRoute.mode;
+    const creativeKind = state.project.creativeKind ?? fallbackRoute.kind;
+
     state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) =>
-      advanceTaskStep(task, 1, "正在理解需求并规划网站结构"),
+      advanceTaskStep(
+        task,
+        1,
+        generationMode === "freeform"
+          ? "需求明确，正在按需求自由设计页面与交互"
+          : "正在理解需求并规划网站结构",
+      ),
     );
     const planningTask = state.tasks.find((task) => task.id === input.taskId);
     if (!planningTask || !isInProgress(planningTask)) return state;
 
-    const generated = await generateSite({
-      prompt: input.prompt,
-      projectType: input.projectType,
-      onProgress: async (progress) => {
-        await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
-          if (!isInProgress(task)) return task;
-          return {
-            ...task,
-            ...(progress.reasoning !== undefined ? { reasoning: progress.reasoning } : {}),
-            steps: progress.detail
-              ? task.steps.map((step, index) =>
-                  index === 1 && step.status === "running" ? { ...step, detail: progress.detail ?? undefined } : step,
-                )
-              : task.steps,
-          };
-        });
-      },
-    });
+    let generated: GeneratedSite | null = null;
+    let generatedFreeform: GeneratedFreeform | null = null;
+    if (generationMode === "freeform") {
+      generatedFreeform = await generateFreeformSite({
+        prompt: input.prompt,
+        name: state.project.name,
+        kind: creativeKind,
+      });
+    } else {
+      generated = await generateSite({
+        prompt: input.prompt,
+        projectType: input.projectType,
+        onProgress: async (progress) => {
+          await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
+            if (!isInProgress(task)) return task;
+            return {
+              ...task,
+              ...(progress.reasoning !== undefined ? { reasoning: progress.reasoning } : {}),
+              steps: progress.detail
+                ? task.steps.map((step, index) =>
+                    index === 1 && step.status === "running" ? { ...step, detail: progress.detail ?? undefined } : step,
+                  )
+                : task.steps,
+            };
+          });
+        },
+      });
+    }
     state = await loadWorkspace(input.projectId, input.ownerId);
     const afterGeneration = state.tasks.find((task) => task.id === input.taskId);
     if (!afterGeneration || !isInProgress(afterGeneration)) return state;
 
-    if (generated.reasoning) {
+    if (generated?.reasoning) {
       state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => ({
         ...task,
-        reasoning: generated.reasoning,
+        reasoning: generated?.reasoning,
       }));
     }
 
@@ -235,7 +322,9 @@ export async function runProjectGeneration(input: {
     const writingTask = state.tasks.find((task) => task.id === input.taskId);
     if (!writingTask || !isInProgress(writingTask)) return state;
 
-    const next = buildCompletedState(state, input.taskId, input, generated);
+    const next = generatedFreeform
+      ? buildFreeformCompletedState(state, input.taskId, input, generatedFreeform, creativeKind)
+      : buildCompletedState(state, input.taskId, input, generated!);
     await saveWorkspace(state, next);
     return next;
   } catch (error) {

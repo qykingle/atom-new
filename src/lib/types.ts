@@ -1,4 +1,6 @@
 export type ProjectType = "company_site" | "landing_page" | "web_app";
+export type GenerationMode = "template" | "freeform";
+export type CreativeKind = "website" | "app" | "game" | "slides" | "other";
 
 export type ProjectStatus = "draft" | "ready" | "error";
 
@@ -38,6 +40,9 @@ export interface Project {
   projectType: ProjectType;
   status: ProjectStatus;
   framework: "static-html" | "react-vite-mantine";
+  /** 需求不明确时走模板；明确要求游戏/幻灯片/自定义交互时由模型自由发挥。 */
+  generationMode?: GenerationMode;
+  creativeKind?: CreativeKind;
   currentVersionId: string | null;
   revision: number;
   publishedUrl: string | null;
@@ -142,6 +147,8 @@ export interface ProjectSummary {
   description: string;
   projectType: ProjectType;
   status: ProjectStatus;
+  generationMode?: GenerationMode;
+  creativeKind?: CreativeKind;
   publishedUrl: string | null;
   fileCount: number;
   updatedAt: string;

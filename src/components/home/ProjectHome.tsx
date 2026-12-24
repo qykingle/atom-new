@@ -19,6 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { ProjectSummary, ProjectType } from "@/lib/types";
+import { projectDisplayLabel } from "@/lib/projects/content";
 import { ApiRequestError, apiRequest, formatRelativeTime } from "@/lib/client/api";
 import { Select } from "@/components/ui/select";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -69,6 +70,9 @@ const SUGGESTION_POOL = [
   "给科技读书会做月度分享活动页，支持议程预览与报名",
   "做一个自由职业者项目报价器，可以按工时和项目阶段估算价格",
   "为本地循环商店做官网，介绍寄卖规则、在售好物和回收流程",
+  "做一个贪吃蛇网页游戏，支持键盘和触屏操作、计分、暂停和重开",
+  "做一套 8 页的产品发布会网页幻灯片，支持方向键翻页、进度条和全屏演示",
+  "做一个番茄钟和每日打卡工具，支持任务列表、专注计时与完成统计",
 ];
 
 function pickRandomSuggestions(previous: string[] = [], count = 3): string[] {
@@ -78,12 +82,6 @@ function pickRandomSuggestions(previous: string[] = [], count = 3): string[] {
   }
   return [...SUGGESTION_POOL].sort(() => Math.random() - 0.5).slice(0, count);
 }
-
-const PROJECT_TYPE_LABELS: Record<ProjectType, string> = {
-  company_site: "企业官网",
-  landing_page: "活动落地页",
-  web_app: "工作台应用",
-};
 
 const PROJECT_TYPE_OPTIONS: Array<{ value: ProjectType | "auto"; label: string }> = [
   { value: "auto", label: "自动判断" },
@@ -430,7 +428,7 @@ function SidebarProject({
           {project.publishedUrl ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#5b946f]" title="已发布" /> : null}
         </span>
         <span className="mt-0.5 flex items-center gap-1 text-[10px] text-[#948e83]">
-          {PROJECT_TYPE_LABELS[project.projectType]}
+          {projectDisplayLabel(project)}
           <span>·</span>
           <Clock3 className="h-2.5 w-2.5" />
           {formatRelativeTime(project.updatedAt)}

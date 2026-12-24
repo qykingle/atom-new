@@ -14,6 +14,7 @@ vi.mock("ai", async (importOriginal) => {
 
 import { editSiteWithModel } from "@/lib/ai/edit-site";
 import { generateSite } from "@/lib/ai/build-site";
+import { generateFreeformSite } from "@/lib/ai/freeform";
 import { siteDraftSchema } from "@/lib/ai/site-plan";
 import { MODEL_SUGGESTIONS } from "@/lib/ai/model-catalog";
 import { getFreeModelStatus } from "@/lib/ai/free-models";
@@ -336,7 +337,7 @@ describe("对话修改", () => {
     expect(proposal.verification).toContain("恢复修改前内容");
   });
 
-  it("自动修复两次仍无法渲染时不返回坏修改，原文件保持不变", async () => {
+  it("自动修复三次仍无法渲染时不返回坏修改，原文件保持不变", async () => {
     process.env.OPENAI_API_KEY = "test-openai-key";
     const files = filesFromFixture();
     generateTextMock.mockResolvedValue({
@@ -353,9 +354,37 @@ describe("对话修改", () => {
       },
     });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await expect(editSiteWithModel({ files, prompt: "调整一下首页" })).rejects.toThrow("自动修复 2 次后仍未通过");
-    expect(generateTextMock).toHaveBeenCalledTimes(3);
+    await expect(editSiteWithModel({ files, prompt: "调整一下首页" })).rejects.toThrow("自动修复 3 次后仍未通过");
+    expect(generateTextMock).toHaveBeenCalledTimes(4);
     expect(files.find((file) => file.path === "src/components/MarketingSite.tsx")!.content).toContain("export function MarketingSite");
     warn.mockRestore();
+  });
+});
+
+describe("自由生成", () => {
+  it("从最小脚手架按明确需求自由生成页面，不套官网或任务看板模板", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    generateTextMock.mockResolvedValue({
+      output: {
+        summary: ["生成贪吃蛇游戏页面"],
+        reply: "已生成一个可玩的贪吃蛇网页游戏。",
+        suggestions: ["加一个难度选择", "把画布改成霓虹风格"],
+        operations: [{
+          path: "src/App.tsx",
+          type: "write",
+          content: "export default function App() { return <main><h1>贪吃蛇</h1><p>方向键控制</p></main>; }",
+          reason: "自由设计游戏界面",
+        }],
+      },
+    });
+    const result = await generateFreeformSite({ prompt: "做一个贪吃蛇网页游戏，有计分和重开", name: "贪吃蛇", kind: "game" });
+    expect(result.files.find((file) => file.path === "src/App.tsx")?.content).toContain("贪吃蛇");
+    expect(result.files.some((file) => file.path.includes("MarketingSite"))).toBe(false);
+    expect(result.files.some((file) => file.path.includes("TaskBoardApp"))).toBe(false);
+    expect(result.summary).toContain("生成贪吃蛇游戏页面");
+    const request = generateTextMock.mock.calls[0][0] as { system: string; prompt: string };
+    expect(request.system).toContain("从零开始的新项目");
+    expect(request.prompt).toContain("网页游戏");
+    expect(request.prompt).toContain("贪吃蛇");
   });
 });

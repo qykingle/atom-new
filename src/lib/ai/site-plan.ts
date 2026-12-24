@@ -19,7 +19,7 @@ export const siteDraftSchema = z.object({
   wechat: z.string().min(1).max(40),
   email: z.string().min(1).max(80),
   address: z.string().min(1).max(100),
-  theme: z.enum(["warm", "ink", "blue", "green", "rose"]),
+  theme: z.enum(["warm", "ink", "blue", "green", "rose", "sunset", "violet", "ocean"]),
   // 模型偶尔会多写一两条；校验留一点缓冲，渲染前再裁剪到页面需要的数量。
   services: z.array(z.object({ title: z.string().max(40), description: z.string().max(120), tag: z.string().max(20) })).max(10),
   cases: z.array(z.object({ title: z.string().max(40), category: z.string().max(20), description: z.string().max(120), metric: z.string().max(20) })).max(10),

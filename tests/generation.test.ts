@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderSiteFiles } from "@/lib/projects/templates";
+import { renderSiteFiles, renderFreeformScaffold } from "@/lib/projects/templates";
 import { makeSiteSpec, resetProviderEnv, useTemporaryStore } from "./fixtures";
 
-const { generateSiteMock } = vi.hoisted(() => ({ generateSiteMock: vi.fn() }));
+const { generateSiteMock, generateFreeformMock } = vi.hoisted(() => ({ generateSiteMock: vi.fn(), generateFreeformMock: vi.fn() }));
 
 vi.mock("@/lib/ai/build-site", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/ai/build-site")>();
   return { ...actual, generateSite: generateSiteMock };
+});
+
+vi.mock("@/lib/ai/freeform", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/ai/freeform")>();
+  return { ...actual, generateFreeformSite: generateFreeformMock };
 });
 
 import { createDraftProject, retryProjectGeneration, runProjectGeneration } from "@/lib/projects/generation";
@@ -37,6 +42,7 @@ beforeEach(() => {
   process.env.OPENAI_API_KEY = "test-openai-key";
   generateSiteMock.mockReset();
   generateSiteMock.mockResolvedValue(generatedSite());
+  generateFreeformMock.mockReset();
 });
 
 afterEach(() => {
@@ -76,6 +82,45 @@ describe("异步项目生成", () => {
     expect(final.tasks[0].steps.every((step) => step.status === "completed")).toBe(true);
     expect(final.tasks[0].reasoning).toBe("先读需求，再规划页面结构。");
     expect(final.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("明确要求网页游戏时走自由生成，不调用固定模板", async () => {
+    const scaffold = renderFreeformScaffold({ name: "贪吃蛇", prompt: "做一个贪吃蛇网页游戏，有计分和重开", kind: "game" });
+    const files = scaffold.map((file) =>
+      file.path === "src/App.tsx"
+        ? { ...file, content: "export default function App() { return <main><h1>贪吃蛇</h1><p>方向键控制</p></main>; }" }
+        : file,
+    );
+    generateFreeformMock.mockResolvedValue({
+      files,
+      provider: "openai",
+      summary: ["生成贪吃蛇游戏页面"],
+      assistantMessage: "已生成一个可玩的贪吃蛇网页游戏。",
+      suggestions: ["加一个难度选择"],
+      description: "贪吃蛇网页游戏",
+      reasoning: null,
+    });
+    const state = await createDraftProject({ ownerId: OWNER, prompt: "做一个贪吃蛇网页游戏，有计分和重开" });
+    expect(state.project.generationMode).toBe("freeform");
+    expect(state.project.creativeKind).toBe("game");
+    expect(state.project.projectType).toBe("web_app");
+    const final = await runProjectGeneration({
+      projectId: state.project.id,
+      ownerId: OWNER,
+      taskId: state.tasks[0].id,
+      prompt: "做一个贪吃蛇网页游戏，有计分和重开",
+    });
+    expect(generateSiteMock).not.toHaveBeenCalled();
+    expect(generateFreeformMock).toHaveBeenCalledTimes(1);
+    expect(final.project.status).toBe("ready");
+    expect(final.project.generationMode).toBe("freeform");
+    expect(final.project.creativeKind).toBe("game");
+    expect(final.project.projectType).toBe("web_app");
+    expect(final.versions).toHaveLength(1);
+    expect(final.versions[0].isRunnable).toBe(true);
+    expect(final.tasks[0].status).toBe("completed");
+    expect(final.messages.at(-1)?.metadata.verification).toContain("自由生成");
+    expect(final.files.some((file) => file.path === "src/App.tsx")).toBe(true);
   });
 
   it("用户停止后后台不再调用模型，也不会写入文件", async () => {

@@ -1,5 +1,6 @@
 import type { SiteSpec } from "./content";
 import { escapeHtml } from "./content";
+import { THEMES } from "./theme";
 
 function hexToRgb(hex: string): [number, number, number] {
   const raw = hex.replace("#", "");
@@ -854,5 +855,63 @@ export function renderReactSiteFiles(spec: SiteSpec): Array<{ path: string; cont
     { path: "src/components/TaskBoardApp.tsx", content: TASK_BOARD_APP_TSX },
     { path: "site.json", content: JSON.stringify({ name: spec.brand, tagline: spec.tagline, industry: spec.industry, city: spec.city, projectType: spec.projectType, prompt: spec.prompt, framework: "react-vite-mantine" }, null, 2) },
     { path: "README.md", content: readmeFile(spec) },
+  ];
+}
+
+
+/** 自由生成使用的最小脚手架。页面内容故意留白，交给模型按需求从零设计。 */
+export function renderFreeformScaffold(input: { name: string; prompt: string; kind: "website" | "app" | "game" | "slides" | "other" }): Array<{ path: string; content: string }> {
+  const theme = input.kind === "slides" ? THEMES.ink : input.kind === "game" ? THEMES.blue : THEMES.warm;
+  const spec: SiteSpec = {
+    brand: input.name,
+    city: "",
+    industry: "自由创作",
+    tagline: "按需求自由生成的网页作品",
+    heroTitle: "正在搭建你的作品",
+    heroHighlight: "由 Atoms 自由创作",
+    heroSubtitle: `围绕「${input.prompt.slice(0, 90)}」自由生成的互动网页`,
+    primaryCta: "开始",
+    secondaryCta: "",
+    phone: "",
+    wechat: "",
+    email: "",
+    address: "",
+    services: [],
+    cases: [],
+    stats: [],
+    process: [],
+    testimonials: [],
+    projectType: "web_app",
+    theme,
+    prompt: input.prompt,
+  };
+  const preset = new Map(renderReactSiteFiles(spec).map((file) => [file.path, file.content]));
+  const placeholder = `import { Box, Container, Stack, Text, Title } from "@mantine/core";
+import { Sparkles } from "lucide-react";
+
+export default function App() {
+  return (
+    <Box component="main" style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "var(--site-bg)", color: "var(--site-ink)" }}>
+      <Container size="sm" py="xl">
+        <Stack align="center" gap="sm" ta="center">
+          <Sparkles size={30} color="var(--site-accent)" />
+          <Title order={1}>正在搭建你的自由作品</Title>
+          <Text c="dimmed">自由创作脚手架 · 即将呈现完整作品</Text>
+        </Stack>
+      </Container>
+    </Box>
+  );
+}
+`;
+  return [
+    { path: "index.html", content: preset.get("index.html")! },
+    { path: "package.json", content: preset.get("package.json")! },
+    { path: "vite.config.ts", content: preset.get("vite.config.ts")! },
+    { path: "tsconfig.json", content: preset.get("tsconfig.json")! },
+    { path: "src/main.tsx", content: preset.get("src/main.tsx")! },
+    { path: "src/theme.ts", content: preset.get("src/theme.ts")! },
+    { path: "src/styles.css", content: preset.get("src/styles.css")! },
+    { path: "src/App.tsx", content: placeholder },
+    { path: "README.md", content: `# ${input.name}\n\n这是 Atoms 的自由创作项目脚手架，按用户需求由模型直接生成 React 页面。\n` },
   ];
 }
