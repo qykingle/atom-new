@@ -53,7 +53,7 @@ const CREATIVE_SYSTEM_PROMPT = `你是资深创意前端工程师。这是一个
 4. write 操作必须提供完整文件内容。只需要返回 src/App.tsx 与 src/styles.css 的完整文件（最多 2 个 write 操作）。不要只给代码片段；不要只改文案或保留占位页。
 5. 页面必须在首屏直接呈现可操作、可阅读的核心内容，中文界面；不要显示“正在生成”之类的占位文案，也不要用 alert 代替主界面。
 6. 网页游戏 / 互动工具：用 React state / effects 实现完整交互、计分或状态处理，并清理事件监听与定时器。不要用 localStorage / sessionStorage，它们会在沙盒预览里被拦截。
-7. 网页幻灯片：至少做 6 页，支持左右方向键 / 点击 / 空格翻页、页码或进度，以及全屏或演示模式入口；使用整屏构图，不要做成普通文章页。
+7. 网页幻灯片：页数必须严格遵守用户明确要求，用户说 4 页就做 4 页、说 8 页就做 8 页，不能擅自改数量；用户没指定页数时才默认做 6-8 页。支持左右方向键 / 点击 / 空格翻页、页码或进度，以及全屏或演示模式入口；使用整屏构图，不要做成普通文章页。
 8. 保持一致、精致的视觉风格，并同时照顾移动端与桌面端。写完 TSX 后自己核对标签闭合、括号、import 与 export。`;
 
 function applyOperations(source: Array<{ path: string; content: string }>, operations: FileChange[]): Array<{ path: string; content: string }> {
@@ -109,12 +109,14 @@ async function requestEditOutput(
     prompt,
     temperature: 0.25,
     maxRetries: 0,
-    abortSignal: AbortSignal.timeout(Math.min(MODEL_REQUEST_TIMEOUT_MS, remaining)),
     ...(candidate.source === "free" ? { maxOutputTokens: 24_000 } : {}),
     output: Output.object({ schema: editResponseSchema }),
   };
   if (!onReasoning) {
-    const { output } = await generateText(request);
+    const { output } = await generateText({
+      ...request,
+      abortSignal: AbortSignal.timeout(Math.min(MODEL_REQUEST_TIMEOUT_MS, remaining)),
+    });
     if (!output) throw new Error("模型返回了空结果");
     return output;
   }
@@ -130,9 +132,20 @@ async function requestEditOutput(
     progressChain = progressChain.then(() => onReasoning(text)).catch(() => {});
   };
   const timer = setInterval(flush, 700);
+  // 流式响应时按“多少秒没有新片段”判断超时，避免模型思考/生成超过 60 秒就被误杀；
+  // 仍保留整个任务的 150 秒总预算。
+  const controller = new AbortController();
+  const hardTimer = setTimeout(() => controller.abort(), Math.max(0, remaining));
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const touch = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => controller.abort(), MODEL_REQUEST_TIMEOUT_MS);
+  };
+  touch();
   try {
-    const stream = streamText(request);
+    const stream = streamText({ ...request, abortSignal: controller.signal });
     for await (const part of stream.fullStream) {
+      touch();
       if (part.type === "reasoning-delta") sdkReasoning += part.text;
     }
     const output = await stream.output;
@@ -142,6 +155,8 @@ async function requestEditOutput(
     return output;
   } finally {
     clearInterval(timer);
+    clearTimeout(hardTimer);
+    if (idleTimer) clearTimeout(idleTimer);
     await progressChain;
   }
 }
