@@ -475,22 +475,60 @@ function ReasoningBullets({ text }: { text: string }) {
   );
 }
 
-function ReasoningSections({ task }: { task: BuildTask }) {
-  const history = task.reasoningHistory ?? [];
+function ReasoningRound({
+  label,
+  text,
+  live,
+  defaultOpen,
+}: {
+  label: string;
+  text: string;
+  live: boolean;
+  defaultOpen: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="atoms-scrollbar mt-1.5 max-h-56 space-y-2 overflow-y-auto border-l border-dashed border-[#d9c9b6] pl-2.5">
-      {history.map((item, index) => (
-        <div key={`${index}-${item.label}`} className="border-b border-[#f1e8db] pb-2 last:border-b-0">
-          <p className="mb-1 text-[9px] font-semibold text-[#a08f7c]">{item.label || `第 ${index + 1} 轮思考`}</p>
-          <ReasoningBullets text={item.text} />
-        </div>
-      ))}
-      {task.reasoning ? (
-        <div>
-          {task.reasoningLabel ? <p className="mb-1 text-[9px] font-semibold text-[#a08f7c]">{task.reasoningLabel}</p> : null}
-          <ReasoningBullets text={task.reasoning} />
+    <div className={`overflow-hidden rounded-md border bg-white/60 ${live ? "border-[#dfccb6]" : "border-[#ebe1d3]"}`}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left transition hover:bg-[#faf5ed]"
+      >
+        <span className="flex min-w-0 items-center gap-1.5 text-[10px] font-medium text-[#806c57]">
+          {live ? <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#a26031]" /> : <Sparkles className="h-3 w-3 shrink-0" />}
+          <span className="truncate">{label}</span>
+          <span className="shrink-0 text-[9px] font-normal text-[#b2a592]">{text.length} 字</span>
+        </span>
+        <ChevronDown className={`h-3 w-3 shrink-0 text-[#9b8a78] transition ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open ? (
+        <div className="border-t border-[#eee4d6] px-2 py-1.5">
+          <ReasoningBullets text={text} />
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function ReasoningSections({ task }: { task: BuildTask }) {
+  const history = task.reasoningHistory ?? [];
+  const rounds = [
+    ...history.map((item, index) => ({
+      label: item.label || `第 ${index + 1} 轮思考`,
+      text: item.text,
+      live: false,
+      defaultOpen: false,
+    })),
+    ...(task.reasoning
+      ? [{ label: task.reasoningLabel || "当前思考", text: task.reasoning, live: true, defaultOpen: true }]
+      : []),
+  ];
+  return (
+    <div className="atoms-scrollbar mt-1.5 max-h-72 space-y-1.5 overflow-y-auto">
+      {rounds.map((round, index) => (
+        <ReasoningRound key={index} {...round} />
+      ))}
     </div>
   );
 }
