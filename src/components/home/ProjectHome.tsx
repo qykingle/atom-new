@@ -9,14 +9,17 @@ import {
   CircleAlert,
   Clock3,
   Code2,
+  Gamepad2,
   Globe2,
   Home,
   Layers,
   Loader2,
+  Presentation,
   RefreshCw,
   Settings2,
   Sparkles,
   Trash2,
+  Video,
 } from "lucide-react";
 import type { ProjectSummary, ProjectType } from "@/lib/types";
 import { projectDisplayLabel } from "@/lib/projects/content";
@@ -373,6 +376,38 @@ export function ProjectHome() {
                   换一批
                 </button>
               </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+                <span className="mr-1 text-[10px] text-[#9b9386]">也可以直接做</span>
+                <button
+                  type="button"
+                  onClick={() => setPrompt("做一套 8 页的产品发布会网页幻灯片，支持方向键翻页、进度条和全屏演示")}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] text-[#756b5f] transition hover:bg-white/75 hover:text-[#4e453a]"
+                >
+                  <Presentation className="h-3.5 w-3.5" />
+                  幻灯片
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrompt("做一个贪吃蛇网页游戏，支持键盘和触屏操作、计分、暂停和重开")}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] text-[#756b5f] transition hover:bg-white/75 hover:text-[#4e453a]"
+                >
+                  <Gamepad2 className="h-3.5 w-3.5" />
+                  游戏
+                </button>
+                <span
+                  className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] text-[#aaa296]"
+                  title="视频生成暂不支持；目前可做网页幻灯片、网页游戏和互动工具"
+                  aria-disabled="true"
+                >
+                  <Video className="h-3.5 w-3.5" />
+                  视频
+                  <span className="rounded-full bg-[#efebe3] px-1.5 py-0.5 text-[9px] leading-none text-[#9c9488]">暂不支持</span>
+                </span>
+              </div>
+              <p className="mt-2 text-center text-[10px] text-[#a09a90]">
+                视频生成暂不支持；目前可以生成网页幻灯片、网页游戏和互动工具。
+              </p>
             </section>
 
             <section className="mx-auto mt-16 w-full max-w-[720px] lg:hidden">
