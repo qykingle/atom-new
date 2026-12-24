@@ -34,6 +34,7 @@ export async function generateFreeformSite(input: {
   name: string;
   kind: CreativeKind;
   onProgress?: (message: string) => void | Promise<void>;
+  onReasoning?: (text: string) => void | Promise<void>;
 }): Promise<GeneratedFreeform> {
   const scaffold = renderFreeformScaffold({ name: input.name, prompt: input.prompt, kind: input.kind });
   const validated = validateProjectFiles(scaffold);
@@ -56,6 +57,7 @@ ${KIND_HINT[input.kind] ?? KIND_HINT.other}
     prompt: creationPrompt,
     intent: "create",
     onStage: input.onProgress,
+    onReasoning: input.onReasoning,
   });
   if (proposal.operations.length === 0) {
     throw new Error("模型没有提交可用的网页文件，本次没有生成作品。请换一种更明确的需求再试。");

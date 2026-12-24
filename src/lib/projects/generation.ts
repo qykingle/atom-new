@@ -295,6 +295,12 @@ export async function runProjectGeneration(input: {
             };
           });
         },
+        onReasoning: async (text) => {
+          await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
+            if (!isInProgress(task)) return task;
+            return { ...task, reasoning: text };
+          });
+        },
       });
     } else {
       generated = await generateSite({

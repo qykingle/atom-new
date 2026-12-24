@@ -400,4 +400,34 @@ describe("自由生成", () => {
     expect(request.prompt).toContain("网页游戏");
     expect(request.prompt).toContain("贪吃蛇");
   });
+
+  it("自由生成会通过流式 reasoning 实时回调中间思考", async () => {
+    process.env.ATOMS_FREE_MODELS = "on";
+    const output = {
+      summary: ["生成贪吃蛇游戏页面"],
+      reply: "已生成。",
+      suggestions: [],
+      operations: [{
+        path: "src/App.tsx",
+        type: "write" as const,
+        content: "export default function App() { return <main><h1>贪吃蛇</h1></main>; }",
+        reason: "创建页面",
+      }],
+    };
+    const fullStream = (async function* () {
+      yield { type: "reasoning-delta" as const, text: "先分析需求" };
+      yield { type: "reasoning-delta" as const, text: "，再规划贪吃蛇页面" };
+    })();
+    streamTextMock.mockReturnValue({ fullStream, output: Promise.resolve(output) });
+    const thoughts: string[] = [];
+    const result = await generateFreeformSite({
+      prompt: "做一个贪吃蛇网页游戏",
+      name: "贪吃蛇",
+      kind: "game",
+      onReasoning: (text) => { thoughts.push(text); },
+    });
+    expect(generateTextMock).not.toHaveBeenCalled();
+    expect(result.files.find((file) => file.path === "src/App.tsx")?.content).toContain("贪吃蛇");
+    expect(thoughts.join("")).toContain("先分析需求，再规划贪吃蛇页面");
+  });
 });

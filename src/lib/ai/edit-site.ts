@@ -1,4 +1,4 @@
-import { generateText, NoObjectGeneratedError, Output } from "ai";
+import { generateText, NoObjectGeneratedError, Output, streamText } from "ai";
 import { z } from "zod";
 import type { FileChange, ProjectFile, ProviderName, SelectedElement } from "@/lib/types";
 import { runStaticChecks } from "@/lib/projects/runtime-check";
@@ -99,10 +99,11 @@ async function requestEditOutput(
   prompt: string,
   systemPrompt: string,
   deadline: number,
+  onReasoning?: (text: string) => void | Promise<void>,
 ): Promise<EditResponse> {
   const remaining = deadline - Date.now();
   if (remaining <= 500) throw new Error("模型调用超出时间预算");
-  const { output } = await generateText({
+  const request = {
     model: candidate.model,
     system: systemPrompt,
     prompt,
@@ -111,9 +112,38 @@ async function requestEditOutput(
     abortSignal: AbortSignal.timeout(Math.min(MODEL_REQUEST_TIMEOUT_MS, remaining)),
     ...(candidate.source === "free" ? { maxOutputTokens: 24_000 } : {}),
     output: Output.object({ schema: editResponseSchema }),
-  });
-  if (!output) throw new Error("模型返回了空结果");
-  return output;
+  };
+  if (!onReasoning) {
+    const { output } = await generateText(request);
+    if (!output) throw new Error("模型返回了空结果");
+    return output;
+  }
+
+  // 流式路径：SDK 能读到的 reasoning-delta 与原始 SSE 里的 reasoning 都接进来。
+  let sdkReasoning = "";
+  let lastSent = "";
+  let progressChain: Promise<void> = Promise.resolve();
+  const flush = () => {
+    const text = (sdkReasoning || candidate.getReasoningText?.() || "").trim().slice(0, 12_000);
+    if (!text || text === lastSent) return;
+    lastSent = text;
+    progressChain = progressChain.then(() => onReasoning(text)).catch(() => {});
+  };
+  const timer = setInterval(flush, 700);
+  try {
+    const stream = streamText(request);
+    for await (const part of stream.fullStream) {
+      if (part.type === "reasoning-delta") sdkReasoning += part.text;
+    }
+    const output = await stream.output;
+    flush();
+    await progressChain;
+    if (!output) throw new Error("模型返回了空结果");
+    return output;
+  } finally {
+    clearInterval(timer);
+    await progressChain;
+  }
 }
 
 /** 结构化输出偶发被截断或不是合法 JSON 时，同候选再试一次，不急着降级到下一个模型。 */
@@ -122,12 +152,13 @@ async function requestEditOutputResilient(
   prompt: string,
   systemPrompt: string,
   deadline: number,
+  onReasoning?: (text: string) => void | Promise<void>,
 ): Promise<EditResponse> {
   try {
-    return await requestEditOutput(candidate, prompt, systemPrompt, deadline);
+    return await requestEditOutput(candidate, prompt, systemPrompt, deadline, onReasoning);
   } catch (error) {
     if (!NoObjectGeneratedError.isInstance(error)) throw error;
-    return requestEditOutput(candidate, prompt, systemPrompt, deadline);
+    return requestEditOutput(candidate, prompt, systemPrompt, deadline, onReasoning);
   }
 }
 
@@ -185,6 +216,8 @@ export async function editSiteWithModel(args: {
   intent?: "edit" | "create";
   /** 让任务卡片显示当前是在自由设计、检查还是自动修复，不再看起来一直停在同一行。 */
   onStage?: (message: string) => void | Promise<void>;
+  /** 流式思考文本；传入时使用 streamText，并随模型输出实时更新。 */
+  onReasoning?: (text: string) => void | Promise<void>;
 }): Promise<EditProposal> {
   const candidates = await resolveModelAttempts();
   if (candidates.length === 0) {
@@ -208,7 +241,7 @@ export async function editSiteWithModel(args: {
     if (Date.now() >= deadline) break;
     try {
       await report(intent === "create" ? "正在自由设计页面与交互…" : "正在规划文件变更…");
-      const first = await requestEditOutputResilient(candidate, basePrompt, systemPrompt, deadline);
+      const first = await requestEditOutputResilient(candidate, basePrompt, systemPrompt, deadline, args.onReasoning);
       const firstOperations = operationsFromOutput(first);
       if (firstOperations.length === 0) {
         return {
@@ -244,6 +277,7 @@ export async function editSiteWithModel(args: {
           }),
           systemPrompt,
           deadline,
+          args.onReasoning,
         );
         const repairOperations = operationsFromOutput(repaired);
         if (repairOperations.length === 0) {
