@@ -104,6 +104,8 @@ describe("模型候选列表", () => {
       expect(values.length).toBeGreaterThanOrEqual(8);
       expect(new Set(values).size).toBe(values.length);
     }
+    expect(MODEL_SUGGESTIONS.openai.map((item) => item.value)).toEqual(expect.arrayContaining(["deepseek-flash", "deepseek-v4.1-flash"]));
+    expect(MODEL_SUGGESTIONS.gateway.map((item) => item.value)).toContain("deepseek/deepseek-v4.1-flash");
   });
 
   it("AI Gateway 候选使用 provider/model 的完整模型 ID", () => {
