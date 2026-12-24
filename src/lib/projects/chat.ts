@@ -65,6 +65,38 @@ export async function runChatTask(projectId: string, ownerId: string, taskId: st
       files: current.files,
       prompt: input.content,
       selectedElement: input.selectedElement,
+      onStage: async (message, phase) => {
+        await updateTaskProgress(projectId, ownerId, taskId, (task) => {
+          if (task.status !== "running" && task.status !== "analyzing") return task;
+          const runningIndex = task.steps.findIndex((step) => step.status === "running");
+          const targetIndex = phase === "write" ? 2 : phase === "verify" ? 3 : 1;
+          if (targetIndex > runningIndex) return advanceTaskStep(task, targetIndex, message);
+          return {
+            ...task,
+            steps: task.steps.map((step, index) =>
+              index === runningIndex ? { ...step, detail: message } : step,
+            ),
+          };
+        });
+      },
+      onReasoning: async (update) => {
+        await updateTaskProgress(projectId, ownerId, taskId, (task) => {
+          if (task.status !== "running" && task.status !== "analyzing") return task;
+          if (update.startNew) {
+            const history = [...(task.reasoningHistory ?? [])];
+            if (task.reasoning?.trim()) {
+              history.push({ label: task.reasoningLabel ?? "上一轮思考", text: task.reasoning.trim() });
+            }
+            return {
+              ...task,
+              reasoning: null,
+              reasoningLabel: update.label,
+              reasoningHistory: history.slice(-6),
+            };
+          }
+          return { ...task, reasoning: update.text };
+        });
+      },
     });
 
     const latest = await loadWorkspace(projectId, ownerId);
@@ -94,7 +126,19 @@ export async function runChatTask(projectId: string, ownerId: string, taskId: st
       suggestions: proposal.suggestions,
     };
 
-    await updateTaskProgress(projectId, ownerId, taskId, (task) => advanceTaskStep(task, 2, "正在应用文件变更并保留旧版本"));
+    await updateTaskProgress(projectId, ownerId, taskId, (task) => {
+      const runningIndex = task.steps.findIndex((step) => step.status === "running");
+      if (runningIndex >= 3) return task;
+      if (runningIndex === 2) {
+        return {
+          ...task,
+          steps: task.steps.map((step, index) =>
+            index === 2 ? { ...step, detail: "正在应用文件变更并保留旧版本" } : step,
+          ),
+        };
+      }
+      return advanceTaskStep(task, 2, "正在应用文件变更并保留旧版本");
+    });
 
     const beforeApply = await loadWorkspace(projectId, ownerId);
     const taskBeforeApply = beforeApply.tasks.find((task) => task.id === taskId);
