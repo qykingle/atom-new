@@ -5,10 +5,8 @@ export function HeroArtwork() {
   return (
     <div
       aria-hidden="true"
-      className="atoms-hero-art relative mb-7 h-[190px] w-full overflow-hidden rounded-[26px] border border-[#e0d5c4] shadow-[0_20px_55px_rgba(68,46,24,0.07)] sm:h-[232px]"
+      className="atoms-hero-art relative mb-7 h-[190px] w-full overflow-hidden sm:h-[232px]"
     >
-      <div className="atoms-hero-glow atoms-hero-glow-a" />
-      <div className="atoms-hero-glow atoms-hero-glow-b" />
       <div className="atoms-hero-grid" />
       <div className="atoms-hero-scan" />
 

@@ -159,10 +159,7 @@ button:disabled {
 
 /* 首页科技感动画主视觉：纯 CSS，无图片请求。 */
 .atoms-hero-art {
-  background:
-    radial-gradient(circle at 80% 18%, rgba(191, 214, 211, 0.52), transparent 34%),
-    radial-gradient(circle at 16% 84%, rgba(238, 205, 168, 0.62), transparent 38%),
-    #f2ece2;
+  background: transparent;
 }
 
 .atoms-hero-glow {
