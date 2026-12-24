@@ -84,7 +84,7 @@ button:disabled {
 
 .atoms-workspace-grid {
   display: grid;
-  grid-template-columns: minmax(330px, 390px) minmax(0, 1fr);
+  grid-template-columns: min(var(--atoms-chat-width, 460px), calc(100vw - 480px)) minmax(0, 1fr);
 }
 
 @media (max-width: 980px) {

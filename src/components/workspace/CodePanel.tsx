@@ -20,6 +20,7 @@ import {
 import type { ProjectFile, WorkspaceState } from "@/lib/types";
 import { ApiRequestError, apiRequest, formatBytes } from "@/lib/client/api";
 import type { SaveState } from "@/lib/client/workspace";
+import { FileTree } from "./FileTree";
 
 interface CodePanelProps {
   projectId: string;
@@ -46,6 +47,8 @@ function languageExtension(language: string | undefined) {
       return [css()];
     case "javascript":
       return [javascript()];
+    case "typescript":
+      return [javascript({ jsx: true, typescript: true })];
     case "json":
       return [json()];
     case "markdown":
@@ -176,23 +179,12 @@ export function CodePanel({
           <div className="border-b border-[#e6ded2] px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#94897b]">
             项目文件 · {orderedFiles.length}
           </div>
-          {orderedFiles.map((file) => (
-            <button
-              key={file.path}
-              type="button"
-              onClick={() => selectFile(file.path)}
-              className={`flex items-center gap-2 border-b border-[#ece5da] px-3 py-2 text-left font-mono text-[11px] transition ${
-                file.path === selectedPath
-                  ? "bg-[#fffdf9] text-[#8b4e27] shadow-[inset_3px_0_0_#9b5b2f]"
-                  : "text-[#665c50] hover:bg-[#fbf8f2] hover:text-[#3d342c]"
-              }`}
-              title={file.path}
-            >
-              <FileCode2 className="h-3.5 w-3.5 shrink-0 opacity-75" />
-              <span className="truncate">{file.path}</span>
-              {file.path === selectedPath && dirty ? <span className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-[#b06a34]" /> : null}
-            </button>
-          ))}
+          <FileTree
+            files={orderedFiles}
+            selectedPath={selectedPath}
+            dirty={dirty}
+            onSelect={selectFile}
+          />
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">

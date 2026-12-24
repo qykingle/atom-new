@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { CircleAlert, Loader2, RotateCcw, WifiOff } from "lucide-react";
 import { ApiRequestError, apiRequest } from "@/lib/client/api";
@@ -27,6 +27,15 @@ interface Notice {
   text: string;
 }
 
+const DEFAULT_CHAT_WIDTH = 460;
+const MIN_CHAT_WIDTH = 340;
+const MAX_CHAT_WIDTH = 760;
+
+function clampChatWidth(width: number): number {
+  const viewportMax = typeof window === "undefined" ? MAX_CHAT_WIDTH : Math.min(MAX_CHAT_WIDTH, Math.max(MIN_CHAT_WIDTH, window.innerWidth - 480));
+  return Math.min(Math.max(MIN_CHAT_WIDTH, width), viewportMax);
+}
+
 export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [state, setState] = useState<WorkspaceState | null>(null);
   const [status, setStatus] = useState<SystemStatus | null>(null);
@@ -42,6 +51,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [chatWidth, setChatWidth] = useState(DEFAULT_CHAT_WIDTH);
+  const [resizing, setResizing] = useState(false);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showNotice = useCallback((next: Notice) => {
@@ -80,6 +91,49 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     return () => {
       if (noticeTimer.current) clearTimeout(noticeTimer.current);
     };
+  }, []);
+
+  useEffect(() => {
+    if (!resizing) return;
+    const handlePointerMove = (event: PointerEvent) => setChatWidth(clampChatWidth(event.clientX));
+    const stop = () => setResizing(false);
+    const handleViewportResize = () => setChatWidth((width) => clampChatWidth(width));
+    const previousUserSelect = document.body.style.userSelect;
+    const previousCursor = document.body.style.cursor;
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+    window.addEventListener("blur", stop);
+    window.addEventListener("resize", handleViewportResize);
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      window.removeEventListener("blur", stop);
+      window.removeEventListener("resize", handleViewportResize);
+      document.body.style.userSelect = previousUserSelect;
+      document.body.style.cursor = previousCursor;
+    };
+  }, [resizing]);
+
+  const startResizing = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setResizing(true);
+  }, []);
+
+  const handleResizeKey = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      setChatWidth((width) => clampChatWidth(width - 24));
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      setChatWidth((width) => clampChatWidth(width + 24));
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      setChatWidth(DEFAULT_CHAT_WIDTH);
+    }
   }, []);
 
   const bumpPreview = useCallback(() => {
@@ -234,8 +288,12 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         onRename={handleRename}
         onRefreshPreview={bumpPreview}
       />
-      <main className="atoms-workspace-grid min-h-0 flex-1">
-        <section className="flex min-h-0 min-w-0 flex-col border-b border-[#ddd4c6] bg-[#fffdf9]/75 lg:border-b-0 lg:border-r">
+      <main
+        className="atoms-workspace-grid min-h-0 flex-1"
+        style={{ "--atoms-chat-width": `${chatWidth}px` } as CSSProperties}
+      >
+        {resizing ? <div aria-hidden="true" className="fixed inset-0 z-[70] cursor-col-resize" /> : null}
+        <section className="relative flex min-h-0 min-w-0 flex-col border-b border-[#ddd4c6] bg-[#fffdf9]/75 lg:border-b-0 lg:border-r">
           <ChatPanel
             state={state}
             status={status}
@@ -252,6 +310,25 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               setMode("code");
             }}
           />
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整对话区宽度"
+            aria-valuemin={MIN_CHAT_WIDTH}
+            aria-valuemax={MAX_CHAT_WIDTH}
+            aria-valuenow={Math.round(chatWidth)}
+            tabIndex={0}
+            title="拖动调整对话区宽度，双击恢复默认"
+            onPointerDown={startResizing}
+            onDoubleClick={() => setChatWidth(DEFAULT_CHAT_WIDTH)}
+            onKeyDown={handleResizeKey}
+            className={`group absolute right-0 top-0 z-30 hidden h-full w-2 translate-x-1/2 cursor-col-resize touch-none select-none outline-none lg:block ${
+              resizing ? "bg-[#eadfce]/80" : "bg-transparent"
+            }`}
+          >
+            <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[#dcd1c2]" />
+            <span className="absolute left-1/2 top-1/2 h-9 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#b8a48d] opacity-0 transition group-hover:opacity-100" />
+          </div>
         </section>
         <section className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-[#f7f4ee]">
           {mode === "preview" ? (
