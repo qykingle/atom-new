@@ -512,7 +512,7 @@ export async function editSiteWithModel(args: {
     }
   }
   if (Date.now() >= deadline) {
-    throw new ModelRequestError("自动生成超过 150 秒，已停止本次任务，原项目保持不变。请重试，或把需求缩小一些再试。");
+    throw new ModelRequestError(`自动生成超过 ${Math.round(TOTAL_GENERATION_BUDGET_MS / 1000)} 秒，已停止本次任务，原项目保持不变。请重试，或把需求缩小一些再试。`);
   }
   const failureSummary = failures.join("；");
   throw new ModelRequestError(
