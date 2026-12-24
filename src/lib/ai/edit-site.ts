@@ -40,7 +40,7 @@ type EditResponse = z.infer<typeof editResponseSchema>;
 type EditCandidate = Awaited<ReturnType<typeof resolveModelAttempts>>[number];
 const MAX_PREVIEW_REPAIR_ATTEMPTS = 3;
 const MODEL_REQUEST_TIMEOUT_MS = 90_000;
-const TOTAL_GENERATION_BUDGET_MS = 300_000;
+const TOTAL_GENERATION_BUDGET_MS = 600_000;
 const MAX_EDIT_OUTPUT_TOKENS = 32_000;
 
 const EDIT_SYSTEM_PROMPT = `你是网站前端工程师。你会收到当前项目的真实文件和用户的中文修改要求。请返回最小必要的一组文件操作。
