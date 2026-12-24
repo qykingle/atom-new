@@ -104,7 +104,8 @@ describe("模型候选列表", () => {
       expect(values.length).toBeGreaterThanOrEqual(8);
       expect(new Set(values).size).toBe(values.length);
     }
-    expect(MODEL_SUGGESTIONS.openai.map((item) => item.value)).toEqual(expect.arrayContaining(["deepseek-flash", "deepseek-v4.1-flash"]));
+    expect(MODEL_SUGGESTIONS.openai.map((item) => item.value)).toEqual(expect.arrayContaining(["deepseek-flash", "deepseek-v4-pro"]));
+    expect(MODEL_SUGGESTIONS.openai.map((item) => item.value)).not.toContain("deepseek-v4.1-flash");
     expect(MODEL_SUGGESTIONS.gateway.map((item) => item.value)).toContain("deepseek/deepseek-v4.1-flash");
   });
 

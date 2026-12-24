@@ -18,7 +18,6 @@ export const MODEL_SUGGESTIONS: Record<ProviderName, ModelSuggestion[]> = {
     { value: "gpt-4.1-mini", family: "OpenAI" },
     { value: "deepseek-flash", family: "DeepSeek 官方" },
     { value: "deepseek-v4-pro", family: "DeepSeek 官方" },
-    { value: "deepseek-v4.1-flash", family: "阿里云百炼" },
     { value: "qwen3.7-plus", family: "通义千问" },
     { value: "qwen-plus", family: "通义千问" },
     { value: "glm-5.3", family: "智谱 GLM" },
