@@ -272,7 +272,7 @@ export function ModelSettingsPanel() {
                     placeholder="从候选选择，或直接输入"
                   />
                   <span className="mt-1.5 block text-[10px] leading-4 text-[#9a9286]">
-                    常用模型候选会随服务商变化，也可以直接输入其他模型名。
+                    常用模型候选会随服务商变化，也可以直接输入；模型名必须与接口地址配套。
                   </span>
                 </label>
 
