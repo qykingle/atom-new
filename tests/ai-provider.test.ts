@@ -292,7 +292,7 @@ describe("对话修改", () => {
     expect(proposal.verification).toContain("恢复修改前内容");
   });
 
-  it("自动修复三次仍无法渲染时不返回坏修改，原文件保持不变", async () => {
+  it("自动修复一次仍无法渲染时尽早失败，不返回坏修改并保留最初原因", async () => {
     process.env.OPENAI_API_KEY = "test-openai-key";
     const files = filesFromFixture();
     generateTextMock.mockResolvedValue({
@@ -309,8 +309,8 @@ describe("对话修改", () => {
       },
     });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await expect(editSiteWithModel({ files, prompt: "调整一下首页" })).rejects.toThrow("自动修复 3 次后仍未通过");
-    expect(generateTextMock).toHaveBeenCalledTimes(4);
+    await expect(editSiteWithModel({ files, prompt: "调整一下首页" })).rejects.toThrow(/自动修复 1 次后仍未通过：页面引用了不存在的组件或导出/);
+    expect(generateTextMock).toHaveBeenCalledTimes(2);
     expect(files.find((file) => file.path === "src/components/MarketingSite.tsx")!.content).toContain("export function MarketingSite");
     warn.mockRestore();
   });

@@ -40,9 +40,16 @@ export interface EditProposal {
 
 type EditResponse = z.infer<typeof editResponseSchema>;
 type EditCandidate = Awaited<ReturnType<typeof resolveModelAttempts>>[number];
-const MAX_PREVIEW_REPAIR_ATTEMPTS = 3;
+const MAX_PREVIEW_REPAIR_ATTEMPTS = 1;
 const MODEL_REQUEST_TIMEOUT_MS = 90_000;
-const TOTAL_GENERATION_BUDGET_MS = 600_000;
+const configuredGenerationBudget = Number(process.env.ATOMS_GENERATION_BUDGET_MS);
+// Vercel Hobby 等套餐的单个函数硬上限通常是 300 秒，必须在被平台强杀前主动结束并报错。
+const TOTAL_GENERATION_BUDGET_MS =
+  Number.isFinite(configuredGenerationBudget) && configuredGenerationBudget >= 30_000
+    ? configuredGenerationBudget
+    : process.env.VERCEL === "1"
+      ? 250_000
+      : 600_000;
 const MAX_EDIT_OUTPUT_TOKENS = 32_000;
 
 const EDIT_SYSTEM_PROMPT = `你是网站前端工程师。你会收到当前项目的真实文件和用户的中文修改要求。请返回最小必要的一组文件操作。
@@ -53,8 +60,9 @@ const EDIT_SYSTEM_PROMPT = `你是网站前端工程师。你会收到当前项�
 4. write 操作提供完整文件内容；delete 操作 content 为 null。
 5. 保持中文文案与现有视觉体系一致，保留已有功能。
 6. 只为完成用户要求所必需的文件返回操作，不要重新生成无关文件。
-7. 思考要简洁：直接确定最小修改方案，不要反复推翻或逐字试写完整代码；确认后尽快返回最终 JSON。
-8. suggestions 必须给出恰好 3 条基于本次修改结果的继续修改建议，具体、可执行、每条不超过 50 字；不要和刚完成的修改重复，不要空泛。`;
+7. 功能实现优先：先保证要求的行为完整可用，不要写多余装饰、复杂动画或无关代码。
+8. 思考要简短：最多列 3 条关键决定就立即返回最终 JSON，不要反复推翻或预写完整代码；不要超过约 1000 字。
+9. suggestions 必须给出恰好 3 条基于本次修改结果的继续修改建议，具体、可执行、每条不超过 50 字；不要和刚完成的修改重复，不要空泛。`;
 
 const CREATIVE_SYSTEM_PROMPT = `你是资深创意前端工程师。这是一个从零开始的新项目：当前文件只是最小脚手架，不是要沿用的模板。请严格按照用户的创作需求，自由设计并实现一个完整可运行的 React 19 + Vite + Mantine 网页作品。
 硬性规则：
@@ -65,9 +73,10 @@ const CREATIVE_SYSTEM_PROMPT = `你是资深创意前端工程师。这是一个
 5. 页面必须在首屏直接呈现可操作、可阅读的核心内容，中文界面；不要显示“正在生成”之类的占位文案，也不要用 alert 代替主界面。
 6. 网页游戏 / 互动工具：用 React state / effects 实现完整交互、计分或状态处理，并清理事件监听与定时器。不要用 localStorage / sessionStorage，它们会在沙盒预览里被拦截。
 7. 网页幻灯片：页数必须严格遵守用户明确要求，用户说 4 页就做 4 页、说 8 页就做 8 页，不能擅自改数量；用户没指定页数时才默认做 6-8 页。支持左右方向键 / 点击 / 空格翻页、页码或进度，以及全屏或演示模式入口；使用整屏构图，不要做成普通文章页。
-8. 保持一致、精致的视觉风格，并同时照顾移动端与桌面端。写完 TSX 后自己核对标签闭合、括号、import 与 export。
-9. 思考要简洁：先快速定下产品创意和实现方案，不要反复权衡或逐段试写代码；尽快开始输出最终 JSON。
-10. suggestions 必须给出恰好 3 条基于这个作品和实现结果的继续修改建议，具体、可执行、每条不超过 50 字；不要空泛。`;
+8. 功能实现优先：先保证用户要求的核心内容、操作和状态完整可运行，再考虑视觉装饰；不要堆叠大量装饰性 CSS、复杂动画或重复代码，避免无关的额外区块。
+9. 保持一致、精致的视觉风格，并同时照顾移动端与桌面端。写完 TSX 后自己核对标签闭合、括号、import 与 export。
+10. 思考要简短：最多列 5 条关键决定就立即开始输出最终 JSON，不要长篇权衡或预写大段代码、样式。不要超过约 1500 字。
+11. suggestions 必须给出恰好 3 条基于这个作品和实现结果的继续修改建议，具体、可执行、每条不超过 50 字；不要空泛。`;
 
 
 function withThreeSuggestions(suggestions: string[], intent: "create" | "edit"): string[] {

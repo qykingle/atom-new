@@ -46,7 +46,7 @@ export async function analyzeGenerationRequirements(input: {
     temperature: 0.2,
     maxRetries: 0,
     maxOutputTokens: 4_000,
-    abortSignal: AbortSignal.timeout(60_000),
+    abortSignal: AbortSignal.timeout(25_000),
     output: Output.object({ schema: requirementAnalysisSchema }),
   });
   if (!output) throw new Error("需求分析没有返回有效结果");
