@@ -10,7 +10,7 @@ Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想�
 - **对话修改**：任务以「分析需求 → 规划文件变更 → 写入文件 → 静态检查」步骤展示，可轮询进度、停止未完成任务；模型失败或输出不合法时任务标记失败，旧项目保持不变。
 - **隔离预览**：右侧 iframe 真实运行生成页面，支持桌面 / 平板 / 手机尺寸切换、新窗口打开、预览内选中元素并回传选择器，供对话做定向修改。
 - **Code / Files**：CodeMirror 6 语法高亮代码编辑、文件树、新建、重命名、删除、未保存提示、保存后自动生成版本并刷新预览。
-- **模型设置**：`/settings` 可配置 OpenAI 兼容服务或 Vercel AI Gateway 的 API Key、模型名称和接口地址；设置保存在服务端，接口只返回是否已配置。
+- **模型设置**：`/settings` 可配置 OpenAI 兼容服务或 Vercel AI Gateway 的 API Key、模型名称和接口地址；模型名称提供可搜索的主流模型候选框，也可以直接输入自定义模型 ID；设置保存在服务端，接口只返回是否已配置。
 - **Console**：静态检查结果、预览页运行时错误与 console.error 回传，并可从错误发起 AI 修复指令。
 - **版本**：每次有效 AI 修改或手动保存自动留档，支持查看 Diff、恢复任意可运行版本；回滚前会先备份当前内容。
 - **导出**：下载项目 JSON（含文件、版本与部署元数据），或导出内联单文件 HTML。
@@ -21,7 +21,7 @@ Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想�
 
 | 层 | 选型 | 为什么这样选 |
 | --- | --- | --- |
-| 前端 | Next.js 16 App Router、React 19、TypeScript、Tailwind CSS 4、CodeMirror 6、Radix UI Select | 一个工程同时承载页面、API 与 Serverless 函数，直接适配 Vercel；严格 TypeScript 保证前后端共享类型；CodeMirror 提供开源语法高亮编辑；下拉统一使用 MIT 许可的 Radix UI Select，自带键盘、焦点与读屏语义 |
+| 前端 | Next.js 16 App Router、React 19、TypeScript、Tailwind CSS 4、CodeMirror 6、Radix UI（Select / Popover） | 一个工程同时承载页面、API 与 Serverless 函数，直接适配 Vercel；严格 TypeScript 保证前后端共享类型；CodeMirror 提供开源语法高亮编辑；下拉统一使用 MIT 许可的 Radix UI，自带键盘、焦点与读屏语义 |
 | 后端 | Next.js Route Handlers（Node.js runtime） | 无需单独维护服务；API 层按 `src/lib/http/api.ts` 统一错误映射 |
 | 数据层 | PostgreSQL + Drizzle ORM，生产推荐 Neon；本地提供 JSON 文件存储 | 项目按聚合文档存取，Drizzle 负责建表与迁移；Neon HTTP 驱动适配 Serverless，普通 PostgreSQL 走 `postgres-js` |
 | 模型 | Vercel AI SDK 7（OpenAI 兼容 / Vercel AI Gateway） | 模型只负责结构化规划，文件由确定性模板渲染器落盘并校验；模型失败时任务失败，不回退 Mock |
@@ -57,7 +57,7 @@ projects/atoms-new/
 │   └── api/                    # projects / files / messages / versions / publish / settings / status 等
 ├── src/components/
 │   ├── home/ProjectHome.tsx
-│   ├── ui/select.tsx           # Radix UI Select 的统一封装
+│   ├── ui/                     # Radix UI Select 与可输入 Combobox 的封装
 │   ├── settings/               # 模型设置表单
 │   └── workspace/              # Chat / Preview / Code / Files / Console / Versions / Publish / Header
 ├── src/lib/
@@ -113,6 +113,7 @@ npm run dev
 ## 模型设置
 
 - 页面「模型设置」支持 OpenAI 兼容接口（API Key、模型名称、可选 Base URL）和 Vercel AI Gateway（API Key、模型名称）。
+- 模型名称框带主流模型候选列表（按服务商切换，输入关键字可筛选）；不是只读下拉，未列出的模型名称可以直接输入。候选仅作参考，具体可用模型以你的服务商账号和接口返回为准。
 - 页面设置写入 `.data/atoms-model-settings.json`（已忽略入库，权限 600），API 响应只返回 `configured`、provider、model、base URL 等元信息，**不返回 API Key**。
 - 保存的页面设置是实例级配置，不是按访客隔离；本项目没有登录系统，公开部署多人访问前需要自行加访问控制。Vercel 等无持久磁盘环境建议用环境变量配置模型。
 - 模型只负责返回结构化站点蓝图或文件修改操作；文件由确定性模板渲染和服务端校验后写入。
@@ -150,7 +151,7 @@ npm test
 npm run build
 ```
 
-最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 5 个文件 58 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
+最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 5 个文件 60 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
 
 ## 安全边界
 

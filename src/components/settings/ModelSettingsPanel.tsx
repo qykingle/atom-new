@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import type { ProviderName } from "@/lib/types";
 import { ApiRequestError, apiRequest } from "@/lib/client/api";
+import { MODEL_SUGGESTIONS } from "@/lib/ai/model-catalog";
+import { Combobox } from "@/components/ui/combobox";
 
 interface ModelSettingsView {
   configured: boolean;
@@ -29,7 +31,6 @@ interface ModelSettingsView {
 
 interface SettingsPayload {
   settings: ModelSettingsView;
-  defaults: Record<ProviderName, string>;
 }
 
 const PROVIDER_OPTIONS: Array<{ value: ProviderName; label: string; description: string }> = [
@@ -59,11 +60,15 @@ export function ModelSettingsPanel() {
   const [clearing, setClearing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const modelOptions = useMemo(
+    () => MODEL_SUGGESTIONS[provider].map((item) => ({ value: item.value, meta: item.family })),
+    [provider],
+  );
 
   function applyPayload(next: SettingsPayload) {
     setPayload(next);
     setProvider(next.settings.provider ?? "openai");
-    setModel(next.settings.model || next.defaults[next.settings.provider ?? "openai"]);
+    setModel(next.settings.model);
     setBaseUrl(next.settings.baseUrl ?? "");
     setApiKey("");
   }
@@ -86,8 +91,6 @@ export function ModelSettingsPanel() {
   }, []);
 
   function chooseProvider(next: ProviderName) {
-    const previousDefault = payload?.defaults[provider];
-    if (!model || model === previousDefault) setModel(payload?.defaults[next] ?? "");
     setProvider(next);
     if (next === "gateway") setBaseUrl("");
     setNotice(null);
@@ -261,13 +264,16 @@ export function ModelSettingsPanel() {
 
                 <label className="block">
                   <span className="mb-1.5 block text-[12px] font-medium text-[#423b32]">模型名称</span>
-                  <input
+                  <Combobox
                     value={model}
-                    onChange={(event) => setModel(event.target.value)}
-                    placeholder={payload.defaults[provider]}
-                    className="h-10 w-full rounded-lg border border-[#dfd9cd] bg-[#fcfbf8] px-3 text-[13px] text-[#2d2821] outline-none transition placeholder:text-[#aca498] focus:border-[#b6a386] focus:bg-white focus:ring-3 focus:ring-[#9b7f57]/10"
+                    onChange={setModel}
+                    options={modelOptions}
+                    ariaLabel="模型名称"
+                    placeholder="从候选选择，或直接输入"
                   />
-                  <span className="mt-1.5 block text-[10px] text-[#9a9286]">默认：{payload.defaults[provider]}</span>
+                  <span className="mt-1.5 block text-[10px] leading-4 text-[#9a9286]">
+                    常用模型候选会随服务商变化，也可以直接输入其他模型名。
+                  </span>
                 </label>
 
                 {provider === "openai" ? (

@@ -13,6 +13,7 @@ vi.mock("ai", async (importOriginal) => {
 
 import { editSiteWithModel } from "@/lib/ai/edit-site";
 import { generateSite } from "@/lib/ai/build-site";
+import { MODEL_SUGGESTIONS } from "@/lib/ai/model-catalog";
 import { ModelNotConfiguredError, ModelRequestError, providerStatus, resolveProvider } from "@/lib/ai/provider";
 import { clearStoredModelSettings, getModelSettingsView, saveModelSettings } from "@/lib/ai/model-settings";
 
@@ -93,6 +94,22 @@ describe("模型设置", () => {
     expect(cleared.source).toBe("env");
     expect(cleared.model).toBe("env-model");
     expect(cleared.hasSavedSettings).toBe(false);
+  });
+});
+
+describe("模型候选列表", () => {
+  it("为 OpenAI 兼容与 AI Gateway 都提供去重的候选模型", () => {
+    for (const provider of ["openai", "gateway"] as const) {
+      const values = MODEL_SUGGESTIONS[provider].map((item) => item.value);
+      expect(values.length).toBeGreaterThanOrEqual(8);
+      expect(new Set(values).size).toBe(values.length);
+    }
+  });
+
+  it("AI Gateway 候选使用 provider/model 的完整模型 ID", () => {
+    for (const item of MODEL_SUGGESTIONS.gateway) {
+      expect(item.value).toMatch(/^[a-z0-9-]+\/[A-Za-z0-9._-]+$/);
+    }
   });
 });
 
