@@ -236,7 +236,7 @@ export async function editSiteWithModel(args: {
     try { await args.onStage(message); } catch { /* 进度写入失败不打断生成 */ }
   };
 
-  let lastError: unknown = new Error("没有模型返回结果");
+  const failures: string[] = [];
   for (const candidate of candidates) {
     if (Date.now() >= deadline) break;
     try {
@@ -333,7 +333,11 @@ export async function editSiteWithModel(args: {
               : "静态检查通过",
       };
     } catch (error) {
-      lastError = error;
+      const label = candidate.source === "free"
+        ? `免费模型（${candidate.label ?? candidate.name}）`
+        : `我的模型（${candidate.modelId ?? candidate.label ?? candidate.name}）`;
+      const reason = error instanceof Error ? error.message.replace(/\s+/g, " ").trim().slice(0, 180) : "未知错误";
+      failures.push(`${label}：${reason}`);
       console.warn(`[atoms] 修改请求的模型候选 ${candidate.label ?? candidate.modelId ?? candidate.name} 未成功，尝试下一个：${error instanceof Error ? error.message.slice(0, 120) : "未知错误"}`);
       if (Date.now() < deadline) await report("当前模型没有成功，正在换下一个可用模型…");
     }
@@ -341,5 +345,10 @@ export async function editSiteWithModel(args: {
   if (Date.now() >= deadline) {
     throw new ModelRequestError("自动生成超过 150 秒，已停止本次任务，原项目保持不变。请重试，或把需求缩小一些再试。");
   }
-  throw new ModelRequestError(modelRequestMessage(lastError, "所有可用模型都未能完成修改，原项目保持不变。请稍后再试，或到模型设置填写自己的 API Key。"));
+  const failureSummary = failures.join("；");
+  throw new ModelRequestError(
+    failureSummary
+      ? modelRequestMessage(new Error(failureSummary), "所有可用模型都未能完成修改，原项目保持不变。请检查「我的模型」的接口地址或模型名后重试。")
+      : "所有可用模型均未返回结果，原项目保持不变，请稍后重试。",
+  );
 }

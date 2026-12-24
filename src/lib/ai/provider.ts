@@ -213,7 +213,9 @@ function buildModel(settings: EffectiveModelSettings, captureFetch?: typeof fetc
     baseURL: settings.baseUrl || undefined,
     ...(captureFetch ? { fetch: captureFetch } : {}),
   });
-  return provider(settings.model) as unknown as LanguageModel;
+  // OpenAI 兼容接口（DeepSeek、Moonshot 等）通常只支持 Chat Completions。
+  // 填写了自定义 Base URL 时走 .chat()，官方 OpenAI 默认地址仍保留 Responses API。
+  return (settings.baseUrl ? provider.chat(settings.model) : provider(settings.model)) as unknown as LanguageModel;
 }
 
 function buildSettingsAttempt(settings: EffectiveModelSettings): ResolvedProvider {

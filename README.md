@@ -118,6 +118,7 @@ npm run dev
 ## 模型设置
 
 - 页面「模型设置」支持 OpenAI 兼容接口（API Key、模型名称、可选 Base URL）和 Vercel AI Gateway（API Key、模型名称）。
+- 填写自定义 Base URL 的 OpenAI 兼容接口（如 DeepSeek）使用 Chat Completions；只有官方 OpenAI 默认地址仍使用 Responses API。候选全部失败时，报错按尝试顺序列出「我的模型」与免费模型各自的真实原因，避免只看到最后一条免费额度报错。
 - 模型名称框带主流模型候选列表（按服务商切换，输入关键字可筛选）；不是只读下拉，未列出的模型名称可以直接输入。候选仅作参考，具体可用模型以你的服务商账号和接口返回为准。
 - 自己填写的 API Key 只保存在当前标签页的 `sessionStorage`，通过同源请求头 `x-atoms-model-session` 发给服务端；关闭页面后自动清除，不写入服务端。API 响应只返回 `configured`、provider、model、base URL 等元信息，**不返回 API Key**。
 - 匿名免费通道不保证稳定，第三方可能调整限额或下线；免费通道返回的提示词会发给对应服务商。服务端环境变量仍是平台级回退配置，作为多实例部署的稳定兜底。

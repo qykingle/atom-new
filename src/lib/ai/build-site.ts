@@ -105,6 +105,7 @@ export async function generateSite(args: {
 
   let lastError: unknown = new Error("没有模型返回结果");
   let lastReasoning: string | undefined;
+  const failures: string[] = [];
   for (const candidate of candidates) {
     const maxAttempts = candidate.source === "free" ? 1 : 2;
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -177,6 +178,11 @@ export async function generateSite(args: {
       } catch (error) {
         lastError = error;
         lastReasoning = candidate.getReasoningText?.() ?? lastReasoning;
+        const label = candidate.source === "free"
+          ? `免费模型（${candidate.label ?? candidate.name}）`
+          : `我的模型（${candidate.modelId ?? candidate.label ?? candidate.name}）`;
+        const reason = error instanceof Error ? error.message.replace(/\s+/g, " ").trim().slice(0, 180) : "未知错误";
+        failures.push(`${label}：${reason}`);
         if (NoObjectGeneratedError.isInstance(error) && attempt + 1 < maxAttempts) {
           console.warn(`[atoms] 站点蓝图结构校验失败，自动重试一次：${summarizeSchemaIssue(error)}`);
           continue;
@@ -189,6 +195,9 @@ export async function generateSite(args: {
 
   const message = NoObjectGeneratedError.isInstance(lastError)
     ? `所有可用模型返回的站点结构都不符合模板要求（${summarizeSchemaIssue(lastError)}），本次没有写入文件。请再试一次，或到模型设置填写自己的 API Key。`
-    : modelRequestMessage(lastError, "所有可用模型都没能生成网站。请稍后再试，或到模型设置填写自己的 API Key。");
+    : modelRequestMessage(
+        new Error(failures.join("；")),
+        "所有可用模型都没能生成网站。请检查「我的模型」的接口地址或模型名后重试。",
+      );
   throw new ModelRequestError(message, { reasoning: cleanReasoning(lastReasoning) ?? undefined });
 }
