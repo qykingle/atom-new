@@ -295,10 +295,22 @@ export async function runProjectGeneration(input: {
             };
           });
         },
-        onReasoning: async (text) => {
+        onReasoning: async (update) => {
           await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
             if (!isInProgress(task)) return task;
-            return { ...task, reasoning: text };
+            if (update.startNew) {
+              const history = [...(task.reasoningHistory ?? [])];
+              if (task.reasoning?.trim()) {
+                history.push({ label: task.reasoningLabel ?? "上一轮思考", text: task.reasoning.trim() });
+              }
+              return {
+                ...task,
+                reasoning: null,
+                reasoningLabel: update.label,
+                reasoningHistory: history.slice(-6),
+              };
+            }
+            return { ...task, reasoning: update.text };
           });
         },
       });

@@ -92,8 +92,12 @@ export interface BuildTask {
   filesChanged: string[];
   resultSummary: string[];
   error: string | null;
-  /** 模型在规划阶段展示出的思考文本，便于用户查看生成过程。 */
+  /** 模型当前一轮的思考文本，便于用户查看生成过程。 */
   reasoning?: string | null;
+  /** 本轮思考属于哪个模型或哪次自动修复。 */
+  reasoningLabel?: string;
+  /** 之前轮次的思考（候选模型失败、自动修复、重试），避免后一轮覆盖前一轮。 */
+  reasoningHistory?: Array<{ label: string; text: string }>;
   createdAt: string;
   completedAt: string | null;
 }

@@ -410,14 +410,12 @@ function TaskCard({
       {task.status === "completed" && task.resultSummary.length > 0 ? (
         <p className="mt-1.5 line-clamp-2 text-[11px] leading-4 text-[#4d6e5d]">{task.resultSummary.join("；")}</p>
       ) : null}
-      {task.reasoning ? (
+      {hasTaskReasoning(task) ? (
         <details className="mt-2 rounded-md border border-[#e9dfd1] bg-white/60 px-2 py-1.5">
           <summary className="cursor-pointer select-none text-[10px] font-medium text-[#8a745d]">
-            查看模型思考过程
+            查看模型思考过程{(task.reasoningHistory?.length ?? 0) > 0 ? `（${(task.reasoningHistory?.length ?? 0) + (task.reasoning ? 1 : 0)} 轮）` : ""}
           </summary>
-          <p className="atoms-scrollbar mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-[10px] leading-4 text-[#7d7163]">
-            {task.reasoning}
-          </p>
+          <ReasoningSections task={task} />
         </details>
       ) : null}
     </div>
@@ -460,6 +458,43 @@ function reasoningLines(text: string): string[] {
   return expanded.slice(0, 40);
 }
 
+function hasTaskReasoning(task: BuildTask): boolean {
+  return Boolean(task.reasoning?.trim() || task.reasoningHistory?.some((item) => item.text.trim()));
+}
+
+function ReasoningBullets({ text }: { text: string }) {
+  return (
+    <ul className="space-y-1.5 text-[10px] leading-4 text-[#7d7163]">
+      {reasoningLines(text).map((line, index) => (
+        <li key={`${index}-${line.slice(0, 24)}`} className="flex gap-1.5">
+          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#bda48b]" />
+          <span className="min-w-0 whitespace-pre-wrap break-words">{line}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ReasoningSections({ task }: { task: BuildTask }) {
+  const history = task.reasoningHistory ?? [];
+  return (
+    <div className="atoms-scrollbar mt-1.5 max-h-56 space-y-2 overflow-y-auto border-l border-dashed border-[#d9c9b6] pl-2.5">
+      {history.map((item, index) => (
+        <div key={`${index}-${item.label}`} className="border-b border-[#f1e8db] pb-2 last:border-b-0">
+          <p className="mb-1 text-[9px] font-semibold text-[#a08f7c]">{item.label || `第 ${index + 1} 轮思考`}</p>
+          <ReasoningBullets text={item.text} />
+        </div>
+      ))}
+      {task.reasoning ? (
+        <div>
+          {task.reasoningLabel ? <p className="mb-1 text-[9px] font-semibold text-[#a08f7c]">{task.reasoningLabel}</p> : null}
+          <ReasoningBullets text={task.reasoning} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function GenerationTurn({
   task,
   cancelling,
@@ -474,6 +509,7 @@ function GenerationTurn({
   onRetry: () => void;
 }) {
   const [expanded, setExpanded] = useState(true);
+  const [thinkingExpanded, setThinkingExpanded] = useState(true);
   const active = isTaskActive(task.status);
   const failed = task.status === "failed";
   const cancelled = task.status === "cancelled";
@@ -541,20 +577,26 @@ function GenerationTurn({
             </ul>
           ) : null}
 
-          {expanded && task.reasoning ? (
+          {expanded && hasTaskReasoning(task) ? (
             <div className="mt-2 rounded-lg border border-[#eee2d2] bg-white/70 px-2.5 py-2">
-              <div className="flex items-center gap-1 text-[10px] font-medium text-[#8a745d]">
-                <Sparkles className="h-3 w-3" />
-                {active ? "模型正在思考" : "模型思考过程"}
-              </div>
-              <ul className="atoms-scrollbar mt-1.5 max-h-56 space-y-1.5 overflow-y-auto border-l border-dashed border-[#d9c9b6] pl-2.5 text-[10px] leading-4 text-[#7d7163]">
-                {reasoningLines(task.reasoning).map((line, index) => (
-                  <li key={`${index}-${line.slice(0, 24)}`} className="flex gap-1.5">
-                    <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#bda48b]" />
-                    <span className="min-w-0 whitespace-pre-wrap break-words">{line}</span>
-                  </li>
-                ))}
-              </ul>
+              <button
+                type="button"
+                aria-expanded={thinkingExpanded}
+                onClick={() => setThinkingExpanded((value) => !value)}
+                className="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <span className="flex items-center gap-1 text-[10px] font-medium text-[#8a745d]">
+                  <Sparkles className="h-3 w-3" />
+                  {active ? "模型正在思考" : "模型思考过程"}
+                  {(task.reasoningHistory?.length ?? 0) > 0 ? ` · ${(task.reasoningHistory?.length ?? 0) + 1} 轮` : ""}
+                </span>
+                {thinkingExpanded ? (
+                  <ChevronUp className="h-3 w-3 shrink-0 text-[#948776]" />
+                ) : (
+                  <ChevronDown className="h-3 w-3 shrink-0 text-[#948776]" />
+                )}
+              </button>
+              {thinkingExpanded ? <ReasoningSections task={task} /> : null}
             </div>
           ) : null}
 

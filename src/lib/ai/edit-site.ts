@@ -18,6 +18,12 @@ const editResponseSchema = z.object({
   })).max(12),
 });
 
+export interface EditReasoningUpdate {
+  text: string;
+  startNew?: boolean;
+  label?: string;
+}
+
 export interface EditProposal {
   provider: ProviderName;
   operations: FileChange[];
@@ -100,6 +106,7 @@ async function requestEditOutput(
   systemPrompt: string,
   deadline: number,
   onReasoning?: (text: string) => void | Promise<void>,
+  onWriting?: (chars: number) => void | Promise<void>,
 ): Promise<EditResponse> {
   const remaining = deadline - Date.now();
   if (remaining <= 500) throw new Error("模型调用超出时间预算");
@@ -122,16 +129,25 @@ async function requestEditOutput(
   }
 
   // 流式路径：SDK 能读到的 reasoning-delta 与原始 SSE 里的 reasoning 都接进来。
+  const rawReasoningOffset = candidate.getReasoningText?.()?.length ?? 0;
   let sdkReasoning = "";
   let lastSent = "";
+  let codeChars = 0;
+  let lastReportedCode = -1;
   let progressChain: Promise<void> = Promise.resolve();
   const flush = () => {
-    const text = (sdkReasoning || candidate.getReasoningText?.() || "").trim().slice(0, 12_000);
+    const rawReasoning = candidate.getReasoningText?.()?.slice(rawReasoningOffset) ?? "";
+    const text = (sdkReasoning || rawReasoning).trim().slice(0, 12_000);
     if (!text || text === lastSent) return;
     lastSent = text;
     progressChain = progressChain.then(() => onReasoning(text)).catch(() => {});
   };
-  const timer = setInterval(flush, 700);
+  const flushCode = () => {
+    if (!onWriting || codeChars === lastReportedCode) return;
+    lastReportedCode = codeChars;
+    progressChain = progressChain.then(() => onWriting(codeChars)).catch(() => {});
+  };
+  const timer = setInterval(() => { flush(); flushCode(); }, 700);
   // 流式响应时按“多少秒没有新片段”判断超时，避免模型思考/生成超过 60 秒就被误杀；
   // 仍保留整个任务的 150 秒总预算。
   const controller = new AbortController();
@@ -147,9 +163,11 @@ async function requestEditOutput(
     for await (const part of stream.fullStream) {
       touch();
       if (part.type === "reasoning-delta") sdkReasoning += part.text;
+      else if (part.type === "text-delta") codeChars += part.text.length;
     }
     const output = await stream.output;
     flush();
+    flushCode();
     await progressChain;
     if (!output) throw new Error("模型返回了空结果");
     return output;
@@ -168,12 +186,15 @@ async function requestEditOutputResilient(
   systemPrompt: string,
   deadline: number,
   onReasoning?: (text: string) => void | Promise<void>,
+  onWriting?: (chars: number) => void | Promise<void>,
+  onRetry?: () => void | Promise<void>,
 ): Promise<EditResponse> {
   try {
-    return await requestEditOutput(candidate, prompt, systemPrompt, deadline, onReasoning);
+    return await requestEditOutput(candidate, prompt, systemPrompt, deadline, onReasoning, onWriting);
   } catch (error) {
     if (!NoObjectGeneratedError.isInstance(error)) throw error;
-    return requestEditOutput(candidate, prompt, systemPrompt, deadline, onReasoning);
+    await onRetry?.();
+    return requestEditOutput(candidate, prompt, systemPrompt, deadline, onReasoning, onWriting);
   }
 }
 
@@ -231,8 +252,8 @@ export async function editSiteWithModel(args: {
   intent?: "edit" | "create";
   /** 让任务卡片显示当前是在自由设计、检查还是自动修复，不再看起来一直停在同一行。 */
   onStage?: (message: string) => void | Promise<void>;
-  /** 流式思考文本；传入时使用 streamText，并随模型输出实时更新。 */
-  onReasoning?: (text: string) => void | Promise<void>;
+  /** 流式思考；startNew 表示换模型或进入自动修复轮次，上一段需要保留为历史。 */
+  onReasoning?: (update: EditReasoningUpdate) => void | Promise<void>;
 }): Promise<EditProposal> {
   const candidates = await resolveModelAttempts();
   if (candidates.length === 0) {
@@ -256,7 +277,32 @@ export async function editSiteWithModel(args: {
     if (Date.now() >= deadline) break;
     try {
       await report(intent === "create" ? "正在自由设计页面与交互…" : "正在规划文件变更…");
-      const first = await requestEditOutputResilient(candidate, basePrompt, systemPrompt, deadline, args.onReasoning);
+      await args.onReasoning?.({
+        text: "",
+        startNew: true,
+        label:
+          candidate.source === "free"
+            ? `免费模型 · ${candidate.label ?? candidate.modelId ?? candidate.name}`
+            : `我的模型 · ${candidate.modelId ?? candidate.label ?? candidate.name}`,
+      });
+      const reasoningSink = args.onReasoning
+        ? (text: string) => args.onReasoning?.({ text })
+        : undefined;
+      const writingSink = args.onStage
+        ? (chars: number) => report(`思考完成，正在编写页面代码（已生成 ${chars} 字）…`)
+        : undefined;
+      const retryLabel = args.onReasoning
+        ? () => args.onReasoning?.({ text: "", startNew: true, label: "模型输出解析失败 · 正在重试" })
+        : undefined;
+      const first = await requestEditOutputResilient(
+        candidate,
+        basePrompt,
+        systemPrompt,
+        deadline,
+        reasoningSink,
+        writingSink,
+        retryLabel,
+      );
       const firstOperations = operationsFromOutput(first);
       if (firstOperations.length === 0) {
         return {
@@ -281,6 +327,11 @@ export async function editSiteWithModel(args: {
       while (failure && repairCount < MAX_PREVIEW_REPAIR_ATTEMPTS) {
         repairCount += 1;
         await report(`检测到页面无法渲染，正在自动修复（${repairCount}/${MAX_PREVIEW_REPAIR_ATTEMPTS}）…`);
+        await args.onReasoning?.({
+          text: "",
+          startNew: true,
+          label: `自动修复 · 第 ${repairCount}/${MAX_PREVIEW_REPAIR_ATTEMPTS} 次`,
+        });
         const repaired = await requestEditOutputResilient(
           candidate,
           repairPrompt({
@@ -292,7 +343,9 @@ export async function editSiteWithModel(args: {
           }),
           systemPrompt,
           deadline,
-          args.onReasoning,
+          args.onReasoning ? (text: string) => args.onReasoning?.({ text }) : undefined,
+          writingSink,
+          retryLabel,
         );
         const repairOperations = operationsFromOutput(repaired);
         if (repairOperations.length === 0) {

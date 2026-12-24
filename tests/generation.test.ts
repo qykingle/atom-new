@@ -123,6 +123,36 @@ describe("异步项目生成", () => {
     expect(final.files.some((file) => file.path === "src/App.tsx")).toBe(true);
   });
 
+  it("自由生成的思考按换模型和修复轮次保留为历史", async () => {
+    const scaffold = renderFreeformScaffold({ name: "贪吃蛇", prompt: "做一个贪吃蛇网页游戏", kind: "game" });
+    generateFreeformMock.mockImplementation(async (input: { onReasoning?: (update: { text: string; startNew?: boolean; label?: string }) => void | Promise<void> }) => {
+      await input.onReasoning?.({ text: "", startNew: true, label: "我的模型 · deepseek-flash" });
+      await input.onReasoning?.({ text: "第一轮思考" });
+      await input.onReasoning?.({ text: "", startNew: true, label: "自动修复 · 第 1/3 次" });
+      await input.onReasoning?.({ text: "第二轮思考" });
+      return {
+        files: scaffold,
+        provider: "openai",
+        summary: ["生成贪吃蛇游戏页面"],
+        assistantMessage: "已生成。",
+        suggestions: [],
+        description: "贪吃蛇网页游戏",
+        reasoning: null,
+      };
+    });
+    const state = await createDraftProject({ ownerId: OWNER, prompt: "做一个贪吃蛇网页游戏，有计分和重开" });
+    const final = await runProjectGeneration({
+      projectId: state.project.id,
+      ownerId: OWNER,
+      taskId: state.tasks[0].id,
+      prompt: "做一个贪吃蛇网页游戏，有计分和重开",
+    });
+    const task = final.tasks[0];
+    expect(task.reasoning).toBe("第二轮思考");
+    expect(task.reasoningLabel).toBe("自动修复 · 第 1/3 次");
+    expect(task.reasoningHistory).toEqual([{ label: "我的模型 · deepseek-flash", text: "第一轮思考" }]);
+  });
+
   it("用户停止后后台不再调用模型，也不会写入文件", async () => {
     const state = await createDraftProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网" });
     const cancelled = await cancelBuildTask(state.project.id, OWNER, state.tasks[0].id);

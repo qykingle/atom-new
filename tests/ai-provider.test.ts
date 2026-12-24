@@ -424,7 +424,7 @@ describe("自由生成", () => {
       prompt: "做一个贪吃蛇网页游戏",
       name: "贪吃蛇",
       kind: "game",
-      onReasoning: (text) => { thoughts.push(text); },
+      onReasoning: (update) => { thoughts.push(update.text); },
     });
     expect(generateTextMock).not.toHaveBeenCalled();
     expect(result.files.find((file) => file.path === "src/App.tsx")?.content).toContain("贪吃蛇");
