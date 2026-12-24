@@ -1,6 +1,13 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import CodeMirror from "@uiw/react-codemirror";
+import { css } from "@codemirror/lang-css";
+import { html } from "@codemirror/lang-html";
+import { javascript } from "@codemirror/lang-javascript";
+import { json } from "@codemirror/lang-json";
+import { markdown } from "@codemirror/lang-markdown";
+import { xml } from "@codemirror/lang-xml";
 import {
   AlertCircle,
   Check,
@@ -31,6 +38,25 @@ function initialSelection(files: ProjectFile[], initialPath?: string): ProjectFi
   return files.find((file) => file.path === "index.html") ?? files[0] ?? null;
 }
 
+function languageExtension(language: string | undefined) {
+  switch (language) {
+    case "html":
+      return [html()];
+    case "css":
+      return [css()];
+    case "javascript":
+      return [javascript()];
+    case "json":
+      return [json()];
+    case "markdown":
+      return [markdown()];
+    case "xml":
+      return [xml()];
+    default:
+      return [];
+  }
+}
+
 export function CodePanel({
   projectId,
   files,
@@ -53,14 +79,12 @@ export function CodePanel({
   const [savedContent, setSavedContent] = useState(first?.content ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const lineNumbersRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const activeFile = orderedFiles.find((file) => file.path === selectedPath) ?? null;
   const dirty = draft !== savedContent;
   const lineCount = Math.max(draft.split("\n").length, 1);
-  const lineNumbers = useMemo(() => Array.from({ length: lineCount }, (_, index) => index + 1), [lineCount]);
   const byteSize = useMemo(() => new Blob([draft]).size, [draft]);
+  const extensions = useMemo(() => languageExtension(activeFile?.language), [activeFile?.language]);
 
   function selectFile(path: string) {
     if (path === selectedPath) return;
@@ -100,26 +124,6 @@ export function CodePanel({
       setError(saveError instanceof ApiRequestError ? saveError.message : "保存失败，请稍后重试");
     } finally {
       setSaving(false);
-    }
-  }
-
-  function handleEditorKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
-      event.preventDefault();
-      void save();
-      return;
-    }
-    if (event.key === "Tab") {
-      event.preventDefault();
-      const target = event.currentTarget;
-      const start = target.selectionStart;
-      const end = target.selectionEnd;
-      const next = `${draft.slice(0, start)}  ${draft.slice(end)}`;
-      setDraft(next);
-      requestAnimationFrame(() => {
-        target.selectionStart = start + 2;
-        target.selectionEnd = start + 2;
-      });
     }
   }
 
@@ -210,32 +214,32 @@ export function CodePanel({
             </div>
           ) : null}
 
-          <div className="flex min-h-0 flex-1 overflow-hidden bg-[#fffefa]">
-            <div
-              ref={lineNumbersRef}
-              aria-hidden
-              className="atoms-scrollbar w-11 shrink-0 select-none overflow-hidden border-r border-[#eee8de] bg-[#f8f4ed] py-3 text-right font-mono text-[11px] leading-[22px] text-[#b3a898]"
-            >
-              {lineNumbers.map((number) => (
-                <div key={number} className="pr-2">
-                  {number}
-                </div>
-              ))}
-            </div>
-            <textarea
-              ref={textareaRef}
+          <div
+            className="flex min-h-0 flex-1 overflow-hidden bg-[#fffefa]"
+            onKeyDown={(event) => {
+              if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+                event.preventDefault();
+                void save();
+              }
+            }}
+          >
+            <CodeMirror
+              key={selectedPath}
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onScroll={(event) => {
-                if (lineNumbersRef.current) lineNumbersRef.current.scrollTop = event.currentTarget.scrollTop;
+              onChange={(value) => setDraft(value)}
+              extensions={extensions}
+              basicSetup={{
+                lineNumbers: true,
+                foldGutter: true,
+                highlightActiveLine: true,
+                highlightActiveLineGutter: true,
+                autocompletion: false,
               }}
-              onKeyDown={handleEditorKeyDown}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              wrap="off"
+              indentWithTab
+              height="100%"
+              width="100%"
               aria-label={`编辑 ${activeFile?.path ?? "文件"}`}
-              className="atoms-scrollbar min-h-0 flex-1 resize-none overflow-auto whitespace-pre bg-transparent px-3 py-3 font-mono text-[12px] leading-[22px] text-[#2e2924] outline-none"
+              className="atoms-codemirror min-h-0 flex-1"
             />
           </div>
 

@@ -29,6 +29,7 @@
 html {
   background: var(--paper);
   color: var(--ink);
+  font-size: 15px;
 }
 
 body {
@@ -110,4 +111,48 @@ button:disabled {
 
 @keyframes atoms-shimmer {
   to { background-position-x: -200%; }
+}
+
+.atoms-codemirror .cm-editor {
+  height: 100%;
+  background: #fffefa;
+  color: #2e2924;
+}
+
+.atoms-codemirror .cm-scroller {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 22px;
+}
+
+.atoms-codemirror .cm-content {
+  padding: 12px 0;
+  caret-color: #8e502a;
+}
+
+.atoms-codemirror .cm-line {
+  padding: 0 12px;
+}
+
+.atoms-codemirror .cm-gutters {
+  border-right: 1px solid #eee8de;
+  background: #f8f4ed;
+  color: #b3a898;
+}
+
+.atoms-codemirror .cm-lineNumbers .cm-gutterElement {
+  min-width: 34px;
+  padding: 0 10px 0 8px;
+}
+
+.atoms-codemirror .cm-activeLine {
+  background: rgba(155, 91, 47, 0.045);
+}
+
+.atoms-codemirror .cm-activeLineGutter {
+  background: #f1eade;
+}
+
+.atoms-codemirror .cm-focused {
+  outline: none;
 }
