@@ -38,15 +38,6 @@ interface ChatPanelProps {
   onViewCode: (path: string) => void;
 }
 
-const QUICK_PROMPTS = [
-  "把首页背景改成米白色",
-  "把主按钮改成深棕色",
-  "增加客户评价区块",
-  "让页面更有高级感",
-  "补充移动端适配",
-  "增加常见问题区块",
-];
-
 export function ChatPanel({
   state,
   status,
@@ -120,11 +111,6 @@ export function ChatPanel({
     }
   }
 
-  function applySuggestion(value: string) {
-    setDraft(value);
-    requestAnimationFrame(() => textareaRef.current?.focus());
-  }
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#ece4d8] px-4 py-3">
@@ -187,22 +173,10 @@ export function ChatPanel({
             <p className="mt-1.5 text-xs leading-5 text-[#7d7468]">
               直接告诉我你想改哪里。例如改变配色、重写文案、增加区块，或选中右侧页面元素后只修改它。
             </p>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {QUICK_PROMPTS.slice(0, 3).map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  onClick={() => applySuggestion(prompt)}
-                  className="rounded-lg border border-[#e2d6c5] bg-white px-2.5 py-1.5 text-[11px] text-[#625446] transition hover:border-[#bf9c7d] hover:text-[#7f4a26]"
-                >
-                  {prompt}
-                </button>
-              ))}
-            </div>
           </div>
         ) : (
           state.messages.map((message) => (
-            <MessageBubble key={message.id} message={message} onSuggestion={applySuggestion} />
+            <MessageBubble key={message.id} message={message} />
           ))
         )}
         {generationIncomplete && latestTask ? (
@@ -260,21 +234,6 @@ export function ChatPanel({
           <div className="mb-2 flex items-start gap-2 rounded-lg border border-[#ecc5bd] bg-[#fff4f1] px-2.5 py-2 text-xs text-[#a23c30]">
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>{error}</span>
-          </div>
-        ) : null}
-
-        {!composerBlocked && state.messages.length > 0 ? (
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            {QUICK_PROMPTS.slice(0, 3).map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                onClick={() => applySuggestion(prompt)}
-                className="shrink-0 rounded-full border border-[#e3d9cb] bg-white px-2.5 py-1 text-[11px] text-[#6d6254] transition hover:border-[#c6aa8d] hover:text-[#824b26]"
-              >
-                {prompt}
-              </button>
-            ))}
           </div>
         ) : null}
 
@@ -679,13 +638,7 @@ function GenerationTurn({
   );
 }
 
-function MessageBubble({
-  message,
-  onSuggestion,
-}: {
-  message: Message;
-  onSuggestion: (value: string) => void;
-}) {
+function MessageBubble({ message }: { message: Message }) {
   if (message.role === "user") {
     return (
       <div className="atoms-fade-up flex justify-end gap-2">
@@ -744,20 +697,6 @@ function MessageBubble({
           {metadata.provider ? <span className="rounded bg-[#f3eee6] px-1.5 py-0.5 uppercase">{metadata.provider}</span> : null}
           <span>{formatRelativeTime(message.createdAt)}</span>
         </div>
-        {metadata.suggestions && metadata.suggestions.length > 0 ? (
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {metadata.suggestions.slice(0, 4).map((suggestion) => (
-              <button
-                key={suggestion}
-                type="button"
-                onClick={() => onSuggestion(suggestion)}
-                className="rounded-lg border border-[#e1d6c7] bg-[#fbf8f3] px-2.5 py-1 text-[11px] text-[#725e4a] transition hover:border-[#c5a587] hover:text-[#864e27]"
-              >
-                {suggestion}
-              </button>
-            ))}
-          </div>
-        ) : null}
       </div>
     </div>
   );
