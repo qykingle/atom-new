@@ -59,7 +59,10 @@ export function PreviewPanel({
   const [device, setDevice] = useState<Device>("desktop");
   const [zoom, setZoom] = useState(1);
   const activeDevice = DEVICES.find((item) => item.id === device) ?? DEVICES[0];
-  const previewPath = `/api/projects/${projectId}/preview?rev=${project.revision}-${previewStamp}`;
+  // project.revision 在任务进度更新时也会递增，不能用来判断文件是否变化；
+  // 只有 currentVersionId（或显式刷新 previewStamp）变化才重建 iframe，避免轮询时预览闪动。
+  const previewContentVersion = project.currentVersionId ?? project.revision;
+  const previewPath = `/api/projects/${projectId}/preview?rev=${previewContentVersion}-${previewStamp}`;
 
   useEffect(() => {
     if (!selectionMode) return;
