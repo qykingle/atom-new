@@ -284,6 +284,17 @@ export async function runProjectGeneration(input: {
         prompt: input.prompt,
         name: state.project.name,
         kind: creativeKind,
+        onProgress: async (message) => {
+          await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
+            if (!isInProgress(task)) return task;
+            return {
+              ...task,
+              steps: task.steps.map((step, index) =>
+                index === 1 && step.status === "running" ? { ...step, detail: message } : step,
+              ),
+            };
+          });
+        },
       });
     } else {
       generated = await generateSite({

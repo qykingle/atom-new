@@ -33,6 +33,8 @@ export interface EditProposal {
 type EditResponse = z.infer<typeof editResponseSchema>;
 type EditCandidate = Awaited<ReturnType<typeof resolveModelAttempts>>[number];
 const MAX_PREVIEW_REPAIR_ATTEMPTS = 3;
+const MODEL_REQUEST_TIMEOUT_MS = 60_000;
+const TOTAL_GENERATION_BUDGET_MS = 150_000;
 
 const EDIT_SYSTEM_PROMPT = `你是网站前端工程师。你会收到当前项目的真实文件和用户的中文修改要求。请返回最小必要的一组文件操作。
 硬性规则：
@@ -92,12 +94,21 @@ function projectContext(files: Array<{ path: string; content: string }>): string
     .slice(0, 120_000);
 }
 
-async function requestEditOutput(candidate: EditCandidate, prompt: string, systemPrompt: string): Promise<EditResponse> {
+async function requestEditOutput(
+  candidate: EditCandidate,
+  prompt: string,
+  systemPrompt: string,
+  deadline: number,
+): Promise<EditResponse> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 500) throw new Error("模型调用超出时间预算");
   const { output } = await generateText({
     model: candidate.model,
     system: systemPrompt,
     prompt,
     temperature: 0.25,
+    maxRetries: 0,
+    abortSignal: AbortSignal.timeout(Math.min(MODEL_REQUEST_TIMEOUT_MS, remaining)),
     ...(candidate.source === "free" ? { maxOutputTokens: 24_000 } : {}),
     output: Output.object({ schema: editResponseSchema }),
   });
@@ -110,12 +121,13 @@ async function requestEditOutputResilient(
   candidate: EditCandidate,
   prompt: string,
   systemPrompt: string,
+  deadline: number,
 ): Promise<EditResponse> {
   try {
-    return await requestEditOutput(candidate, prompt, systemPrompt);
+    return await requestEditOutput(candidate, prompt, systemPrompt, deadline);
   } catch (error) {
     if (!NoObjectGeneratedError.isInstance(error)) throw error;
-    return requestEditOutput(candidate, prompt, systemPrompt);
+    return requestEditOutput(candidate, prompt, systemPrompt, deadline);
   }
 }
 
@@ -171,6 +183,8 @@ export async function editSiteWithModel(args: {
   selectedElement?: SelectedElement | null;
   /** create 用于从最小脚手架自由生成；默认 edit 是现有项目上的最小修改。 */
   intent?: "edit" | "create";
+  /** 让任务卡片显示当前是在自由设计、检查还是自动修复，不再看起来一直停在同一行。 */
+  onStage?: (message: string) => void | Promise<void>;
 }): Promise<EditProposal> {
   const candidates = await resolveModelAttempts();
   if (candidates.length === 0) {
@@ -183,11 +197,18 @@ export async function editSiteWithModel(args: {
   const intent = args.intent ?? "edit";
   const systemPrompt = intent === "create" ? CREATIVE_SYSTEM_PROMPT : EDIT_SYSTEM_PROMPT;
   const basePrompt = `${intent === "create" ? "用户创作需求" : "用户修改要求"}：${args.prompt}${selected}\n\n当前项目文件：${projectContext(args.files)}`;
+  const deadline = Date.now() + TOTAL_GENERATION_BUDGET_MS;
+  const report = async (message: string) => {
+    if (!args.onStage) return;
+    try { await args.onStage(message); } catch { /* 进度写入失败不打断生成 */ }
+  };
 
   let lastError: unknown = new Error("没有模型返回结果");
   for (const candidate of candidates) {
+    if (Date.now() >= deadline) break;
     try {
-      const first = await requestEditOutputResilient(candidate, basePrompt, systemPrompt);
+      await report(intent === "create" ? "正在自由设计页面与交互…" : "正在规划文件变更…");
+      const first = await requestEditOutputResilient(candidate, basePrompt, systemPrompt, deadline);
       const firstOperations = operationsFromOutput(first);
       if (firstOperations.length === 0) {
         return {
@@ -202,6 +223,7 @@ export async function editSiteWithModel(args: {
       }
 
       let working = applyOperations(args.files, firstOperations);
+      await report("已收到文件方案，正在检查页面能否正常渲染…");
       let failure = await validateEditedFiles(working);
       let repairCount = 0;
       const summaries = [...first.summary];
@@ -210,6 +232,7 @@ export async function editSiteWithModel(args: {
 
       while (failure && repairCount < MAX_PREVIEW_REPAIR_ATTEMPTS) {
         repairCount += 1;
+        await report(`检测到页面无法渲染，正在自动修复（${repairCount}/${MAX_PREVIEW_REPAIR_ATTEMPTS}）…`);
         const repaired = await requestEditOutputResilient(
           candidate,
           repairPrompt({
@@ -220,6 +243,7 @@ export async function editSiteWithModel(args: {
             attempt: repairCount,
           }),
           systemPrompt,
+          deadline,
         );
         const repairOperations = operationsFromOutput(repaired);
         if (repairOperations.length === 0) {
@@ -227,6 +251,7 @@ export async function editSiteWithModel(args: {
           continue;
         }
         working = applyOperations(working, repairOperations);
+        await report("已应用修复，正在再次检查页面…");
         failure = await validateEditedFiles(working);
         summaries.push(...repaired.summary);
         if (!failure) {
@@ -276,7 +301,11 @@ export async function editSiteWithModel(args: {
     } catch (error) {
       lastError = error;
       console.warn(`[atoms] 修改请求的模型候选 ${candidate.label ?? candidate.modelId ?? candidate.name} 未成功，尝试下一个：${error instanceof Error ? error.message.slice(0, 120) : "未知错误"}`);
+      if (Date.now() < deadline) await report("当前模型没有成功，正在换下一个可用模型…");
     }
+  }
+  if (Date.now() >= deadline) {
+    throw new ModelRequestError("自动生成超过 150 秒，已停止本次任务，原项目保持不变。请重试，或把需求缩小一些再试。");
   }
   throw new ModelRequestError(modelRequestMessage(lastError, "所有可用模型都未能完成修改，原项目保持不变。请稍后再试，或到模型设置填写自己的 API Key。"));
 }
