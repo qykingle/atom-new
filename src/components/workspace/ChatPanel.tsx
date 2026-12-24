@@ -444,6 +444,22 @@ function StepRow({ step }: { step: TaskStep }) {
   );
 }
 
+function reasoningLines(text: string): string[] {
+  const lines = text
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const expanded: string[] = [];
+  for (const line of lines) {
+    if (line.length > 180) {
+      expanded.push(...(line.match(/[^。！？]+[。！？]?/g) ?? [line]).map((part) => part.trim()).filter(Boolean));
+    } else {
+      expanded.push(line);
+    }
+  }
+  return expanded.slice(0, 40);
+}
+
 function GenerationTurn({
   task,
   cancelling,
@@ -529,11 +545,16 @@ function GenerationTurn({
             <div className="mt-2 rounded-lg border border-[#eee2d2] bg-white/70 px-2.5 py-2">
               <div className="flex items-center gap-1 text-[10px] font-medium text-[#8a745d]">
                 <Sparkles className="h-3 w-3" />
-                模型思考过程
+                {active ? "模型正在思考" : "模型思考过程"}
               </div>
-              <p className="atoms-scrollbar mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-[10px] leading-4 text-[#7d7163]">
-                {task.reasoning}
-              </p>
+              <ul className="atoms-scrollbar mt-1.5 max-h-56 space-y-1.5 overflow-y-auto border-l border-dashed border-[#d9c9b6] pl-2.5 text-[10px] leading-4 text-[#7d7163]">
+                {reasoningLines(task.reasoning).map((line, index) => (
+                  <li key={`${index}-${line.slice(0, 24)}`} className="flex gap-1.5">
+                    <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#bda48b]" />
+                    <span className="min-w-0 whitespace-pre-wrap break-words">{line}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : null}
 

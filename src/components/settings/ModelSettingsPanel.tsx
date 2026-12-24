@@ -340,7 +340,7 @@ export function ModelSettingsPanel() {
                   ? "填写的 API Key 只保存在当前标签页的 sessionStorage，关闭页面后自动清除。免费模型仍会优先尝试，失败后才会回退到你填写的 Key 或服务端配置。"
                   : settings?.source === "env" && !settings.hasSavedSettings
                     ? "当前配置来自环境变量。要保存页面设置，请重新填写 API Key；也可以不修改，继续使用环境变量。"
-                    : "保存后，新建项目和后续对话会使用这里的配置。密钥只保存在服务端，不写入页面状态。"}
+                    : "保存后，新建项目和后续对话会使用这里的当前标签页配置；关闭页面自动清除，不写入服务端。"}
               </p>
 
               {error ? (

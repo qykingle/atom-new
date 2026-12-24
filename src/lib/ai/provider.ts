@@ -118,12 +118,64 @@ function createReasoningCaptureFetch(
       if (contentType.includes("json")) {
         const text = extractReasoningText(await response.clone().json());
         if (text) capture(text);
+      } else if (contentType.includes("text/event-stream") && response.body) {
+        void captureReasoningSse(response.clone(), capture);
       }
     } catch {
       // 响应体解析失败时不影响模型请求本身。
     }
     return response;
   };
+}
+
+async function captureReasoningSse(response: Response, capture: (text: string) => void): Promise<void> {
+  const reader = response.body?.getReader();
+  if (!reader) return;
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let accumulated = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf("\n");
+      while (newline !== -1) {
+        const line = buffer.slice(0, newline).trim();
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (!data || data === "[DONE]") continue;
+        try {
+          const chunk = asRecord(JSON.parse(data));
+          const choice = asRecord(Array.isArray(chunk?.choices) ? chunk.choices[0] : null);
+          const delta = asRecord(choice?.delta);
+          let piece = typeof delta?.reasoning === "string"
+            ? delta.reasoning
+            : typeof delta?.reasoning_content === "string"
+              ? delta.reasoning_content
+              : "";
+          if (!piece && Array.isArray(delta?.reasoning_details)) {
+            for (const rawDetail of delta.reasoning_details) {
+              const detail = asRecord(rawDetail);
+              if (typeof detail?.text === "string") piece += detail.text;
+            }
+          }
+          if (piece) {
+            accumulated += piece;
+            capture(accumulated);
+          }
+        } catch {
+          // 单个 SSE 片段解析失败时继续读取下一段。
+        }
+      }
+    }
+  } catch {
+    // 流被取消或连接中断时不影响主模型调用。
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 function buildFreeAttempt(candidate: (typeof FREE_MODEL_CANDIDATES)[number]): ResolvedProvider {

@@ -200,7 +200,24 @@ export async function runProjectGeneration(input: {
     const planningTask = state.tasks.find((task) => task.id === input.taskId);
     if (!planningTask || !isInProgress(planningTask)) return state;
 
-    const generated = await generateSite({ prompt: input.prompt, projectType: input.projectType });
+    const generated = await generateSite({
+      prompt: input.prompt,
+      projectType: input.projectType,
+      onProgress: async (progress) => {
+        await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
+          if (!isInProgress(task)) return task;
+          return {
+            ...task,
+            ...(progress.reasoning !== undefined ? { reasoning: progress.reasoning } : {}),
+            steps: progress.detail
+              ? task.steps.map((step, index) =>
+                  index === 1 && step.status === "running" ? { ...step, detail: progress.detail ?? undefined } : step,
+                )
+              : task.steps,
+          };
+        });
+      },
+    });
     state = await loadWorkspace(input.projectId, input.ownerId);
     const afterGeneration = state.tasks.find((task) => task.id === input.taskId);
     if (!afterGeneration || !isInProgress(afterGeneration)) return state;

@@ -5,11 +5,11 @@ import { renderSiteFiles } from "@/lib/projects/templates";
 import type { ProjectFile } from "@/lib/types";
 import { makeSiteDraft, makeSiteSpec, resetProviderEnv, useTemporaryStore } from "./fixtures";
 
-const { generateTextMock } = vi.hoisted(() => ({ generateTextMock: vi.fn() }));
+const { generateTextMock, streamTextMock } = vi.hoisted(() => ({ generateTextMock: vi.fn(), streamTextMock: vi.fn() }));
 
 vi.mock("ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("ai")>();
-  return { ...actual, generateText: generateTextMock };
+  return { ...actual, generateText: generateTextMock, streamText: streamTextMock };
 });
 
 import { editSiteWithModel } from "@/lib/ai/edit-site";
@@ -26,7 +26,18 @@ beforeEach(() => {
   resetProviderEnv();
   cleanupStore = useTemporaryStore().cleanup;
   generateTextMock.mockReset();
+  streamTextMock.mockReset();
 });
+
+function streamResult(output: unknown, failure?: Error) {
+  const partialObjectStream = (async function* () {
+    if (output) yield output;
+  })();
+  return {
+    partialOutputStream: partialObjectStream,
+    output: failure ? Promise.reject(failure) : Promise.resolve(output),
+  };
+}
 
 afterEach(() => {
   cleanupStore();
@@ -129,22 +140,29 @@ describe("网站生成", () => {
     expect(status.model).toBe("kilo-auto/free");
     expect(getFreeModelStatus().enabled).toBe(true);
 
-    generateTextMock.mockResolvedValue({ output: makeSiteDraft() });
-    const result = await generateSite({ prompt: "为杭州一家精品咖啡品牌做官网" });
-    expect(generateTextMock).toHaveBeenCalledTimes(1);
+    streamTextMock.mockReturnValue(streamResult(makeSiteDraft()));
+    const progress: string[] = [];
+    const result = await generateSite({
+      prompt: "为杭州一家精品咖啡品牌做官网",
+      onProgress: (item) => {
+        if (item.detail) progress.push(item.detail);
+      },
+    });
+    expect(streamTextMock).toHaveBeenCalledTimes(1);
+    expect(generateTextMock).not.toHaveBeenCalled();
     expect(result.provider).toBe("openai");
+    expect(progress.some((detail) => detail.includes("正在整理蓝图"))).toBe(true);
   });
 
   it("免费模型全部失败后回退到环境变量里的自定义模型", async () => {
     process.env.ATOMS_FREE_MODELS = "on";
     process.env.OPENAI_API_KEY = "test-openai-key";
-    for (let index = 0; index < 4; index += 1) {
-      generateTextMock.mockRejectedValueOnce(new Error("free unavailable"));
-    }
+    streamTextMock.mockImplementation(() => streamResult(undefined, new Error("free unavailable")));
     generateTextMock.mockResolvedValueOnce({ output: makeSiteDraft() });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const result = await generateSite({ prompt: "为杭州一家精品咖啡品牌做官网" });
-    expect(generateTextMock).toHaveBeenCalledTimes(5);
+    expect(streamTextMock).toHaveBeenCalledTimes(4);
+    expect(generateTextMock).toHaveBeenCalledTimes(1);
     expect(result.files.length).toBeGreaterThan(0);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();

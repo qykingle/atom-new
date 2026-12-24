@@ -129,6 +129,7 @@ export function ProjectHome() {
       router.push(`/projects/${data.project.id}`);
     } catch (reason) {
       setError(reason instanceof ApiRequestError ? reason.message : "创建项目失败，请稍后重试");
+    } finally {
       setCreating(false);
     }
   }
@@ -324,7 +325,7 @@ export function ProjectHome() {
 
               <p className="mt-4 flex items-center justify-center gap-1.5 text-center text-[11px] text-[#979186]">
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                API Key 只保存在服务端，不会返回到浏览器。
+                优先使用免费模型；填写的 API Key 只保存在当前标签页，关闭页面后自动清除。
               </p>
             </section>
 

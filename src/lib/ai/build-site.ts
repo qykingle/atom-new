@@ -1,4 +1,4 @@
-import { generateText, NoObjectGeneratedError, Output } from "ai";
+import { generateText, NoObjectGeneratedError, Output, streamText } from "ai";
 import type { ProjectType } from "@/lib/types";
 import type { SiteSpec } from "@/lib/projects/content";
 import { THEMES } from "@/lib/projects/theme";
@@ -24,6 +24,26 @@ export interface GeneratedSite {
   suggestions: string[];
   /** 模型本次生成中暴露出来的中间思考文本；没有时为空。 */
   reasoning: string | null;
+}
+
+export interface GenerationProgress {
+  reasoning?: string | null;
+  detail?: string | null;
+}
+
+function describePartialDraft(partial: unknown): string | null {
+  const draft = (partial ?? null) as Partial<SiteDraft> | null;
+  if (!draft) return null;
+  const facts: string[] = [];
+  if (draft.brand) facts.push(`品牌「${draft.brand}」`);
+  if (draft.heroTitle) facts.push(`首屏「${draft.heroTitle}」`);
+  if (draft.services?.length) facts.push(`${draft.services.length} 项服务`);
+  if (draft.cases?.length) facts.push(`${draft.cases.length} 个案例`);
+  if (draft.stats?.length) facts.push(`${draft.stats.length} 个数据亮点`);
+  if (draft.process?.length) facts.push(`${draft.process.length} 步流程`);
+  if (draft.testimonials?.length) facts.push(`${draft.testimonials.length} 条客户评价`);
+  if (draft.summary?.length) facts.push("已整理页面说明");
+  return facts.length ? `正在整理蓝图：${facts.join(" · ")}`.slice(0, 220) : null;
 }
 
 function draftToSpec(prompt: string, draft: SiteDraft, requestedType?: ProjectType): SiteSpec {
@@ -71,7 +91,11 @@ function summarizeSchemaIssue(error: unknown): string {
   return path ? `${path} 不符合模板要求` : "字段不符合模板要求";
 }
 
-export async function generateSite(args: { prompt: string; projectType?: ProjectType }): Promise<GeneratedSite> {
+export async function generateSite(args: {
+  prompt: string;
+  projectType?: ProjectType;
+  onProgress?: (progress: GenerationProgress) => void | Promise<void>;
+}): Promise<GeneratedSite> {
   const candidates = await resolveModelAttempts();
   if (candidates.length === 0) {
     throw new ModelNotConfiguredError("当前没有可用的免费模型，请在模型设置中填写 API Key。");
@@ -83,14 +107,49 @@ export async function generateSite(args: { prompt: string; projectType?: Project
     const maxAttempts = candidate.source === "free" ? 1 : 2;
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       try {
-        const { output, reasoningText } = await generateText({
+        let output: SiteDraft | undefined;
+        let reasoningText: string | undefined;
+        const request = {
           model: candidate.model,
           system: BUILD_SYSTEM_PROMPT,
           prompt: `用户需求：${args.prompt}\n指定项目类型：${args.projectType ?? "根据需求判断"}\n当前年份：2026`,
           temperature: candidate.source === "free" ? 0.35 : 0.65,
           ...(candidate.source === "free" ? { maxOutputTokens: 12_000 } : {}),
           output: Output.object({ schema: siteDraftSchema }),
-        });
+        };
+
+        if (candidate.source === "free") {
+          let latestPartial: unknown = null;
+          let lastSent = "";
+          let progressChain: Promise<void> = Promise.resolve();
+          const stream = streamText(request);
+          const flushProgress = () => {
+            if (!args.onProgress) return;
+            const reasoning = cleanReasoning(candidate.getReasoningText?.()) ?? "";
+            const detail = describePartialDraft(latestPartial) ?? "";
+            const snapshot = `${detail}\u0000${reasoning}`;
+            if (snapshot === lastSent) return;
+            lastSent = snapshot;
+            progressChain = progressChain
+              .then(() => args.onProgress?.({ reasoning: reasoning || null, detail: detail || null }))
+              .catch(() => {});
+          };
+          const timer = setInterval(flushProgress, 750);
+          try {
+            for await (const partial of stream.partialOutputStream) {
+              latestPartial = partial;
+            }
+            output = (await stream.output) as SiteDraft | undefined;
+            flushProgress();
+          } finally {
+            clearInterval(timer);
+            await progressChain;
+          }
+        } else {
+          const result = await generateText(request);
+          output = result.output;
+          reasoningText = result.reasoningText;
+        }
         if (!output) throw new Error("模型返回了空结果");
         const spec = draftToSpec(args.prompt, output, args.projectType);
         const files = renderSiteFiles(spec);
