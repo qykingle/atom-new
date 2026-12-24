@@ -245,8 +245,8 @@ export function ChatPanel({
         ) : null}
 
         {!composerBlocked && state.messages.length > 0 ? (
-          <div className="atoms-scrollbar mb-2 flex gap-1.5 overflow-x-auto pb-0.5">
-            {QUICK_PROMPTS.slice(0, 4).map((prompt) => (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {QUICK_PROMPTS.slice(0, 3).map((prompt) => (
               <button
                 key={prompt}
                 type="button"
