@@ -401,6 +401,7 @@ export async function editSiteWithModel(args: {
       await report("已收到文件方案，正在检查页面能否正常渲染…", "verify");
       let failure = await validateEditedFiles(working);
       let repairCount = 0;
+      let lastRepairRequestError: string | null = null;
       const summaries = [...first.summary];
       let reply = first.reply;
       let suggestions = first.suggestions;
@@ -413,21 +414,29 @@ export async function editSiteWithModel(args: {
           startNew: true,
           label: `自动修复 · 第 ${repairCount}/${MAX_PREVIEW_REPAIR_ATTEMPTS} 次`,
         });
-        const repaired = await requestEditOutputResilient(
-          candidate,
-          repairPrompt({
-            originalPrompt: args.prompt,
-            selected,
-            files: working,
-            failure,
-            attempt: repairCount,
-          }),
-          systemPrompt,
-          deadline,
-          args.onReasoning ? (text: string) => args.onReasoning?.({ text }) : undefined,
-          writingSink,
-          retryNotice,
-        );
+        let repaired: EditResponse;
+        try {
+          repaired = await requestEditOutputResilient(
+            candidate,
+            repairPrompt({
+              originalPrompt: args.prompt,
+              selected,
+              files: working,
+              failure,
+              attempt: repairCount,
+            }),
+            systemPrompt,
+            deadline,
+            args.onReasoning ? (text: string) => args.onReasoning?.({ text }) : undefined,
+            writingSink,
+            retryNotice,
+          );
+        } catch (repairError) {
+          lastRepairRequestError = repairError instanceof Error ? repairError.message : "未知错误";
+          console.warn(`[atoms] 第 ${repairCount} 次自动修复请求失败，继续尝试：${lastRepairRequestError.slice(0, 120)}`);
+          continue;
+        }
+        lastRepairRequestError = null;
         const repairOperations = operationsFromOutput(repaired);
         if (repairOperations.length === 0) {
           failure = `第 ${repairCount} 次自动修复没有返回文件操作`;
@@ -444,7 +453,10 @@ export async function editSiteWithModel(args: {
       }
 
       if (failure) {
-        throw new Error(`修改后页面无法正常渲染；自动修复 ${repairCount} 次后仍未通过：${failure}`);
+        const repairErrorNote = lastRepairRequestError
+          ? `；最后一次自动修复请求也失败：${lastRepairRequestError}`
+          : "";
+        throw new Error(`修改后页面无法正常渲染；自动修复 ${repairCount} 次后仍未通过：${failure}${repairErrorNote}`);
       }
       suggestions = withThreeSuggestions(suggestions, intent);
 
