@@ -1,7 +1,7 @@
 import type { CreativeKind, ProjectFile, ProviderName } from "@/lib/types";
 import { validateProjectFiles } from "@/lib/validation/paths";
 import { renderFreeformScaffold } from "@/lib/projects/react-templates";
-import { applyFileOperations, editSiteWithModel, type EditReasoningUpdate } from "./edit-site";
+import { applyFileOperations, editSiteWithModel, type EditReasoningUpdate, type EditStagePhase } from "./edit-site";
 
 export interface GeneratedFreeform {
   files: Array<{ path: string; content: string }>;
@@ -33,7 +33,7 @@ export async function generateFreeformSite(input: {
   prompt: string;
   name: string;
   kind: CreativeKind;
-  onProgress?: (message: string) => void | Promise<void>;
+  onProgress?: (message: string, phase?: EditStagePhase) => void | Promise<void>;
   onReasoning?: (update: EditReasoningUpdate) => void | Promise<void>;
 }): Promise<GeneratedFreeform> {
   const scaffold = renderFreeformScaffold({ name: input.name, prompt: input.prompt, kind: input.kind });

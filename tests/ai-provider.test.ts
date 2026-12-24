@@ -372,4 +372,33 @@ describe("自由生成", () => {
     expect(result.files.find((file) => file.path === "src/App.tsx")?.content).toContain("贪吃蛇");
     expect(thoughts.join("")).toContain("先分析需求，再规划贪吃蛇页面");
   });
+
+  it("写代码时会从流式 JSON 里识别正在写入的文件", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    const output = {
+      summary: ["生成贪吃蛇游戏页面"],
+      reply: "已生成。",
+      suggestions: [],
+      operations: [{
+        path: "src/App.tsx",
+        type: "write" as const,
+        content: "export default function App() { return <main><h1>贪吃蛇</h1></main>; }",
+        reason: "创建页面",
+      }],
+    };
+    const fullStream = (async function* () {
+      yield { type: "text-delta" as const, text: '{"summary":[],"reply":"已生成。","suggestions":[],"operations":[{"path":"src/App.tsx","type":"write","content":"export default ' };
+      yield { type: "text-delta" as const, text: 'function App() { return <main><h1>贪吃蛇</h1></main>; }","reason":"创建页面"}]}' };
+    })();
+    streamTextMock.mockReturnValue({ fullStream, output: Promise.resolve(output) });
+    const progress: Array<{ message: string; phase?: string }> = [];
+    await generateFreeformSite({
+      prompt: "做一个贪吃蛇网页游戏",
+      name: "贪吃蛇",
+      kind: "game",
+      onProgress: (message, phase) => { progress.push({ message, phase }); },
+      onReasoning: () => {},
+    });
+    expect(progress.some((item) => item.phase === "write" && item.message.includes("正在编写 src/App.tsx（已生成"))).toBe(true);
+  });
 });

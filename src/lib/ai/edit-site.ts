@@ -24,6 +24,8 @@ export interface EditReasoningUpdate {
   label?: string;
 }
 
+export type EditStagePhase = "plan" | "write" | "verify";
+
 export interface EditProposal {
   provider: ProviderName;
   operations: FileChange[];
@@ -105,13 +107,29 @@ function projectContext(files: Array<{ path: string; content: string }>): string
 
 class ModelTimeoutError extends Error {}
 
+/** 从流式收到的 JSON 文本里找出当前操作正在写的文件（未闭合字段不会误报）。 */
+function latestOperationPath(text: string): string | null {
+  const operationsAt = text.indexOf('"operations"');
+  const region = operationsAt >= 0 ? text.slice(operationsAt) : text;
+  const pattern = /(?:^|[^\\])"path"\s*:\s*"((?:\\.|[^"\\])*)"/g;
+  let match: RegExpExecArray | null;
+  let last: string | null = null;
+  while ((match = pattern.exec(region))) last = match[1];
+  if (!last) return null;
+  try {
+    return JSON.parse(`"${last}"`) as string;
+  } catch {
+    return last;
+  }
+}
+
 async function requestEditOutput(
   candidate: EditCandidate,
   prompt: string,
   systemPrompt: string,
   deadline: number,
   onReasoning?: (text: string) => void | Promise<void>,
-  onWriting?: (chars: number) => void | Promise<void>,
+  onWriting?: (chars: number, path?: string | null) => void | Promise<void>,
 ): Promise<EditResponse> {
   const remaining = deadline - Date.now();
   if (remaining <= 500) throw new Error("模型调用超出时间预算");
@@ -139,7 +157,8 @@ async function requestEditOutput(
   let sdkReasoning = "";
   let lastSent = "";
   let codeChars = 0;
-  let lastReportedCode = -1;
+  let outputText = "";
+  let lastReportedCode = "";
   let progressChain: Promise<void> = Promise.resolve();
   const flush = () => {
     const rawFull = candidate.getReasoningText?.() ?? "";
@@ -156,9 +175,13 @@ async function requestEditOutput(
     progressChain = progressChain.then(() => onReasoning(text)).catch(() => {});
   };
   const flushCode = () => {
-    if (!onWriting || codeChars === lastReportedCode) return;
-    lastReportedCode = codeChars;
-    progressChain = progressChain.then(() => onWriting(codeChars)).catch(() => {});
+    if (!onWriting || codeChars <= 0) return;
+    const path = latestOperationPath(outputText);
+    const snapshot = `${codeChars}\u0000${path ?? ""}`;
+    if (snapshot === lastReportedCode) return;
+    lastReportedCode = snapshot;
+    const chars = codeChars;
+    progressChain = progressChain.then(() => onWriting(chars, path)).catch(() => {});
   };
   const timer = setInterval(() => { flush(); flushCode(); }, 700);
   // 流式响应时按“多少秒没有新片段”判断超时，避免模型思考/生成稍长就被误杀；
@@ -183,7 +206,10 @@ async function requestEditOutput(
     for await (const part of stream.fullStream) {
       touch();
       if (part.type === "reasoning-delta") sdkReasoning += part.text;
-      else if (part.type === "text-delta") codeChars += part.text.length;
+      else if (part.type === "text-delta") {
+        codeChars += part.text.length;
+        outputText += part.text;
+      }
     }
     const output = await stream.output;
     flush();
@@ -212,7 +238,7 @@ async function requestEditOutputResilient(
   systemPrompt: string,
   deadline: number,
   onReasoning?: (text: string) => void | Promise<void>,
-  onWriting?: (chars: number) => void | Promise<void>,
+  onWriting?: (chars: number, path?: string | null) => void | Promise<void>,
   onRetry?: (reason: "parse" | "timeout") => void | Promise<void>,
 ): Promise<EditResponse> {
   try {
@@ -285,7 +311,7 @@ export async function editSiteWithModel(args: {
   /** create 用于从最小脚手架自由生成；默认 edit 是现有项目上的最小修改。 */
   intent?: "edit" | "create";
   /** 让任务卡片显示当前是在自由设计、检查还是自动修复，不再看起来一直停在同一行。 */
-  onStage?: (message: string) => void | Promise<void>;
+  onStage?: (message: string, phase?: EditStagePhase) => void | Promise<void>;
   /** 流式思考；startNew 表示换模型或进入自动修复轮次，上一段需要保留为历史。 */
   onReasoning?: (update: EditReasoningUpdate) => void | Promise<void>;
 }): Promise<EditProposal> {
@@ -301,16 +327,16 @@ export async function editSiteWithModel(args: {
   const systemPrompt = intent === "create" ? CREATIVE_SYSTEM_PROMPT : EDIT_SYSTEM_PROMPT;
   const basePrompt = `${intent === "create" ? "用户创作需求" : "用户修改要求"}：${args.prompt}${selected}\n\n当前项目文件：${projectContext(args.files)}`;
   const deadline = Date.now() + TOTAL_GENERATION_BUDGET_MS;
-  const report = async (message: string) => {
+  const report = async (message: string, phase?: EditStagePhase) => {
     if (!args.onStage) return;
-    try { await args.onStage(message); } catch { /* 进度写入失败不打断生成 */ }
+    try { await args.onStage(message, phase); } catch { /* 进度写入失败不打断生成 */ }
   };
 
   const failures: string[] = [];
   for (const candidate of candidates) {
     if (Date.now() >= deadline) break;
     try {
-      await report(intent === "create" ? "正在自由设计页面与交互…" : "正在规划文件变更…");
+      await report(intent === "create" ? "正在自由设计页面与交互…" : "正在规划文件变更…", "plan");
       await args.onReasoning?.({
         text: "",
         startNew: true,
@@ -320,7 +346,11 @@ export async function editSiteWithModel(args: {
         ? (text: string) => args.onReasoning?.({ text })
         : undefined;
       const writingSink = args.onStage
-        ? (chars: number) => report(`思考完成，正在编写页面代码（已生成 ${chars} 字）…`)
+        ? (chars: number, path?: string | null) =>
+            report(
+              path ? `正在编写 ${path}（已生成 ${chars} 字）…` : `正在编写页面代码（已生成 ${chars} 字）…`,
+              "write",
+            )
         : undefined;
       const retryNotice = async (reason: "parse" | "timeout") => {
         await args.onReasoning?.({
@@ -353,7 +383,7 @@ export async function editSiteWithModel(args: {
       }
 
       let working = applyOperations(args.files, firstOperations);
-      await report("已收到文件方案，正在检查页面能否正常渲染…");
+      await report("已收到文件方案，正在检查页面能否正常渲染…", "verify");
       let failure = await validateEditedFiles(working);
       let repairCount = 0;
       const summaries = [...first.summary];
@@ -362,7 +392,7 @@ export async function editSiteWithModel(args: {
 
       while (failure && repairCount < MAX_PREVIEW_REPAIR_ATTEMPTS) {
         repairCount += 1;
-        await report(`检测到页面无法渲染，正在自动修复（${repairCount}/${MAX_PREVIEW_REPAIR_ATTEMPTS}）…`);
+        await report(`检测到页面无法渲染，正在自动修复（${repairCount}/${MAX_PREVIEW_REPAIR_ATTEMPTS}）…`, "verify");
         await args.onReasoning?.({
           text: "",
           startNew: true,
@@ -389,7 +419,7 @@ export async function editSiteWithModel(args: {
           continue;
         }
         working = applyOperations(working, repairOperations);
-        await report("已应用修复，正在再次检查页面…");
+        await report("已应用修复，正在再次检查页面…", "verify");
         failure = await validateEditedFiles(working);
         summaries.push(...repaired.summary);
         if (!failure) {

@@ -284,13 +284,16 @@ export async function runProjectGeneration(input: {
         prompt: input.prompt,
         name: state.project.name,
         kind: creativeKind,
-        onProgress: async (message) => {
+        onProgress: async (message, phase) => {
           await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
             if (!isInProgress(task)) return task;
+            const runningIndex = task.steps.findIndex((step) => step.status === "running");
+            const targetIndex = phase === "write" ? 2 : phase === "verify" ? 3 : 1;
+            if (targetIndex > runningIndex) return advanceTaskStep(task, targetIndex, message);
             return {
               ...task,
               steps: task.steps.map((step, index) =>
-                index === 1 && step.status === "running" ? { ...step, detail: message } : step,
+                index === runningIndex ? { ...step, detail: message } : step,
               ),
             };
           });
@@ -345,9 +348,18 @@ export async function runProjectGeneration(input: {
       }));
     }
 
-    state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) =>
-      advanceTaskStep(task, 2, "正在写入项目文件并检查页面渲染"),
-    );
+    state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
+      const runningIndex = task.steps.findIndex((step) => step.status === "running");
+      if (runningIndex >= 2) {
+        return {
+          ...task,
+          steps: task.steps.map((step, index) =>
+            index === runningIndex ? { ...step, detail: step.detail ?? "正在写入项目文件并检查页面渲染" } : step,
+          ),
+        };
+      }
+      return advanceTaskStep(task, 2, "正在写入项目文件并检查页面渲染");
+    });
     const writingTask = state.tasks.find((task) => task.id === input.taskId);
     if (!writingTask || !isInProgress(writingTask)) return state;
 
