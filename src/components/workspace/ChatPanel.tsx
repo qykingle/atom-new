@@ -33,6 +33,7 @@ interface ChatPanelProps {
   activeTaskId: string | null;
   onSend: (content: string, element: SelectedElement | null) => Promise<void>;
   onCancelTask: (taskId: string) => Promise<void>;
+  onRetryGeneration: () => Promise<void>;
   onClearSelection: () => void;
   onViewCode: (path: string) => void;
 }
@@ -53,12 +54,14 @@ export function ChatPanel({
   activeTaskId,
   onSend,
   onCancelTask,
+  onRetryGeneration,
   onClearSelection,
   onViewCode,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -104,6 +107,16 @@ export function ChatPanel({
       await onCancelTask(activeTask.id);
     } finally {
       setCancelling(false);
+    }
+  }
+
+  async function retry() {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await onRetryGeneration();
+    } finally {
+      setRetrying(false);
     }
   }
 
@@ -193,7 +206,13 @@ export function ChatPanel({
           ))
         )}
         {generationIncomplete && latestTask ? (
-          <GenerationTurn task={latestTask} cancelling={cancelling} onCancel={() => void cancel()} />
+          <GenerationTurn
+            task={latestTask}
+            cancelling={cancelling}
+            retrying={retrying}
+            onCancel={() => void cancel()}
+            onRetry={() => void retry()}
+          />
         ) : null}
       </div>
 
@@ -391,6 +410,16 @@ function TaskCard({
       {task.status === "completed" && task.resultSummary.length > 0 ? (
         <p className="mt-1.5 line-clamp-2 text-[11px] leading-4 text-[#4d6e5d]">{task.resultSummary.join("；")}</p>
       ) : null}
+      {task.reasoning ? (
+        <details className="mt-2 rounded-md border border-[#e9dfd1] bg-white/60 px-2 py-1.5">
+          <summary className="cursor-pointer select-none text-[10px] font-medium text-[#8a745d]">
+            查看模型思考过程
+          </summary>
+          <p className="atoms-scrollbar mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-[10px] leading-4 text-[#7d7163]">
+            {task.reasoning}
+          </p>
+        </details>
+      ) : null}
     </div>
   );
 }
@@ -418,11 +447,15 @@ function StepRow({ step }: { step: TaskStep }) {
 function GenerationTurn({
   task,
   cancelling,
+  retrying,
   onCancel,
+  onRetry,
 }: {
   task: BuildTask;
   cancelling: boolean;
+  retrying: boolean;
   onCancel: () => void;
+  onRetry: () => void;
 }) {
   const [expanded, setExpanded] = useState(true);
   const active = isTaskActive(task.status);
@@ -492,6 +525,18 @@ function GenerationTurn({
             </ul>
           ) : null}
 
+          {expanded && task.reasoning ? (
+            <div className="mt-2 rounded-lg border border-[#eee2d2] bg-white/70 px-2.5 py-2">
+              <div className="flex items-center gap-1 text-[10px] font-medium text-[#8a745d]">
+                <Sparkles className="h-3 w-3" />
+                模型思考过程
+              </div>
+              <p className="atoms-scrollbar mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-[10px] leading-4 text-[#7d7163]">
+                {task.reasoning}
+              </p>
+            </div>
+          ) : null}
+
           {active ? (
             <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#f0e8dc] pt-2.5">
               <span className="text-[10px] text-[#9a8c7b]">生成完成后会自动显示右侧预览</span>
@@ -511,6 +556,21 @@ function GenerationTurn({
             <p className="mt-2 break-words rounded-md bg-white/75 px-2 py-1.5 text-[10px] leading-4 text-[#9c3e31]">
               {task.error}
             </p>
+          ) : null}
+
+          {!active && (failed || cancelled) ? (
+            <div className="mt-2.5 flex items-center justify-end gap-2 border-t border-[#f0e8dc] pt-2.5">
+              <span className="text-[10px] text-[#9a8c7b]">没有写入不完整的文件，可以重新尝试</span>
+              <button
+                type="button"
+                onClick={onRetry}
+                disabled={retrying}
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-[#dcbfa2] bg-white px-2.5 text-[11px] font-medium text-[#7f4d29] transition hover:bg-[#fff7ee] disabled:opacity-60"
+              >
+                {retrying ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                重新生成
+              </button>
+            </div>
           ) : null}
         </div>
       </div>

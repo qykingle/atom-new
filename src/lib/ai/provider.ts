@@ -11,6 +11,8 @@ import {
 export interface ResolvedProvider {
   name: ProviderName;
   model: LanguageModel;
+  /** 从本次 OpenAI 兼容响应的 reasoning_content / reasoning_text 中收集到的文本。 */
+  getReasoningText?: () => string | undefined;
 }
 
 export class ModelNotConfiguredError extends Error {
@@ -21,13 +23,69 @@ export class ModelNotConfiguredError extends Error {
 }
 
 export class ModelRequestError extends Error {
-  constructor(message: string) {
+  readonly reasoning?: string;
+  constructor(message: string, options?: { reasoning?: string }) {
     super(message);
     this.name = "ModelRequestError";
+    this.reasoning = options?.reasoning;
   }
 }
 
-function buildModel(settings: EffectiveModelSettings): LanguageModel {
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+function extractReasoningText(payload: unknown): string {
+  const root = asRecord(payload);
+  if (!root) return "";
+  const parts: string[] = [];
+
+  // OpenAI Responses 风格（默认 OpenAI 兼容 provider 使用）。
+  if (Array.isArray(root.output)) {
+    for (const rawItem of root.output) {
+      const item = asRecord(rawItem);
+      if (!item || item.type !== "reasoning") continue;
+      for (const field of ["content", "summary"]) {
+        const list = item[field];
+        if (!Array.isArray(list)) continue;
+        for (const rawPart of list) {
+          const part = asRecord(rawPart);
+          if (part && typeof part.text === "string" && part.text.trim()) parts.push(part.text);
+        }
+      }
+    }
+  }
+
+  // Chat Completions 风格（DeepSeek 等兼容服务返回 reasoning_content）。
+  if (Array.isArray(root.choices)) {
+    for (const rawChoice of root.choices) {
+      const message = asRecord(asRecord(rawChoice)?.message);
+      if (typeof message?.reasoning_content === "string" && message.reasoning_content.trim()) {
+        parts.push(message.reasoning_content);
+      }
+    }
+  }
+
+  return Array.from(new Set(parts.map((part) => part.trim()).filter(Boolean))).join("\n\n");
+}
+
+function createReasoningCaptureFetch(capture: (text: string) => void): typeof fetch {
+  return async (input, init) => {
+    const response = await fetch(input, init);
+    try {
+      const contentType = response.headers.get("content-type") ?? "";
+      if (contentType.includes("json")) {
+        const text = extractReasoningText(await response.clone().json());
+        if (text) capture(text);
+      }
+    } catch {
+      // 响应体解析失败时不影响模型请求本身。
+    }
+    return response;
+  };
+}
+
+function buildModel(settings: EffectiveModelSettings, captureFetch?: typeof fetch): LanguageModel {
   if (settings.provider === "gateway") {
     const provider = createGateway(settings.apiKey ? { apiKey: settings.apiKey } : undefined);
     return provider(settings.model) as unknown as LanguageModel;
@@ -35,6 +93,7 @@ function buildModel(settings: EffectiveModelSettings): LanguageModel {
   const provider = createOpenAI({
     apiKey: settings.apiKey,
     baseURL: settings.baseUrl || undefined,
+    ...(captureFetch ? { fetch: captureFetch } : {}),
   });
   return provider(settings.model) as unknown as LanguageModel;
 }
@@ -42,7 +101,18 @@ function buildModel(settings: EffectiveModelSettings): LanguageModel {
 export async function resolveProvider(): Promise<ResolvedProvider> {
   const settings = await getEffectiveModelSettings();
   if (!settings) throw new ModelNotConfiguredError();
-  return { name: settings.provider, model: buildModel(settings) };
+  let capturedReasoning: string | undefined;
+  const captureFetch =
+    settings.provider === "openai"
+      ? createReasoningCaptureFetch((text) => {
+          capturedReasoning = text;
+        })
+      : undefined;
+  return {
+    name: settings.provider,
+    model: buildModel(settings, captureFetch),
+    getReasoningText: () => capturedReasoning,
+  };
 }
 
 function providerLabel(provider: ProviderName): string {

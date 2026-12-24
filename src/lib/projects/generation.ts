@@ -2,7 +2,7 @@ import { nanoid } from "nanoid";
 import type { BuildTask, Message, ProjectType, WorkspaceState } from "@/lib/types";
 import { getWorkspaceStore } from "@/lib/db";
 import { generateSite, type GeneratedSite } from "@/lib/ai/build-site";
-import { resolveProvider } from "@/lib/ai/provider";
+import { ModelRequestError, resolveProvider } from "@/lib/ai/provider";
 import { validateProjectFiles } from "@/lib/validation/paths";
 import { inferProjectType } from "./content";
 import { runStaticChecks } from "./runtime-check";
@@ -118,7 +118,11 @@ function buildCompletedState(
   const files = checked.files.map((file) => toProjectFile(file.path, file.content, "ai"));
   const task = state.tasks.find((item) => item.id === taskId);
   if (!task) throw new ProjectValidationError("生成任务不存在");
-  const completedTask = finishTask(task, generated.summary, files.map((file) => file.path));
+  const completedTask = finishTask(
+    { ...task, reasoning: generated.reasoning ?? task.reasoning ?? null },
+    generated.summary,
+    files.map((file) => file.path),
+  );
   const version = createVersion(state, {
     name: "初版网站",
     summary: "根据中文需求生成的完整首版",
@@ -158,11 +162,17 @@ function buildCompletedState(
   };
 }
 
-async function markGenerationFailed(projectId: string, ownerId: string, taskId: string, message: string): Promise<WorkspaceState> {
+async function markGenerationFailed(
+  projectId: string,
+  ownerId: string,
+  taskId: string,
+  message: string,
+  reasoning?: string | null,
+): Promise<WorkspaceState> {
   const state = await loadWorkspace(projectId, ownerId);
   const task = state.tasks.find((item) => item.id === taskId);
   if (!task || !isInProgress(task)) return state;
-  const failedTask = failTask(task, message);
+  const failedTask = { ...failTask(task, message), reasoning: reasoning ?? task.reasoning ?? null };
   const next = bumpProject(
     { ...state, tasks: state.tasks.map((item) => item.id === taskId ? failedTask : item) },
     { status: "error" },
@@ -195,6 +205,13 @@ export async function runProjectGeneration(input: {
     const afterGeneration = state.tasks.find((task) => task.id === input.taskId);
     if (!afterGeneration || !isInProgress(afterGeneration)) return state;
 
+    if (generated.reasoning) {
+      state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => ({
+        ...task,
+        reasoning: generated.reasoning,
+      }));
+    }
+
     state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) =>
       advanceTaskStep(task, 2, "正在写入项目文件并运行静态检查"),
     );
@@ -206,8 +223,9 @@ export async function runProjectGeneration(input: {
     return next;
   } catch (error) {
     const message = error instanceof Error && error.message ? error.message : "生成网站失败，请稍后重试。";
+    const reasoning = error instanceof ModelRequestError ? error.reasoning : undefined;
     try {
-      return await markGenerationFailed(input.projectId, input.ownerId, input.taskId, message);
+      return await markGenerationFailed(input.projectId, input.ownerId, input.taskId, message, reasoning);
     } catch {
       try {
         return await loadWorkspace(input.projectId, input.ownerId);
@@ -216,4 +234,30 @@ export async function runProjectGeneration(input: {
       }
     }
   }
+}
+
+/**
+ * 失败或取消的首次生成可以在同一份草稿上再试，不重复添加用户消息。
+ * 返回新的任务后由调用方立即用 after() 启动后台生成。
+ */
+export async function retryProjectGeneration(input: {
+  projectId: string;
+  ownerId: string;
+}): Promise<{ state: WorkspaceState; taskId: string }> {
+  const state = await loadWorkspace(input.projectId, input.ownerId);
+  if (state.tasks.some((task) => isInProgress(task))) {
+    throw new ProjectValidationError("当前已有生成任务在执行，请稍候");
+  }
+  if (state.versions.length > 0 || state.files.length > 0) {
+    throw new ProjectValidationError("当前项目已经有内容，请使用对话继续修改");
+  }
+
+  const resolved = await resolveProvider();
+  const task = makeGenerationTask(state.project.prompt, resolved.name);
+  const next = bumpProject(
+    { ...state, tasks: [task, ...state.tasks] },
+    { status: "draft" },
+  );
+  await saveWorkspace(state, next);
+  return { state: next, taskId: task.id };
 }

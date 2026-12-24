@@ -9,9 +9,10 @@ vi.mock("@/lib/ai/build-site", async (importOriginal) => {
   return { ...actual, generateSite: generateSiteMock };
 });
 
-import { createDraftProject, runProjectGeneration } from "@/lib/projects/generation";
+import { createDraftProject, retryProjectGeneration, runProjectGeneration } from "@/lib/projects/generation";
 import { cancelBuildTask } from "@/lib/projects/chat";
 import { loadWorkspace } from "@/lib/projects/service";
+import { ModelRequestError } from "@/lib/ai/provider";
 
 const OWNER = "ws_generation_owner_123456";
 let cleanupStore: () => void;
@@ -26,6 +27,7 @@ function generatedSite(name = "山屿咖啡") {
     summary: ["生成首页", "生成样式"],
     assistantMessage: `已完成「${name}」首版。`,
     suggestions: ["调整主色"],
+    reasoning: "先读需求，再规划页面结构。",
   };
 }
 
@@ -72,6 +74,7 @@ describe("异步项目生成", () => {
     expect(final.project.currentVersionId).toBe(final.versions[0].id);
     expect(final.tasks[0].status).toBe("completed");
     expect(final.tasks[0].steps.every((step) => step.status === "completed")).toBe(true);
+    expect(final.tasks[0].reasoning).toBe("先读需求，再规划页面结构。");
     expect(final.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
   });
 
@@ -93,7 +96,7 @@ describe("异步项目生成", () => {
   });
 
   it("模型失败时任务转为 failed，项目保留为可重开的草稿", async () => {
-    generateSiteMock.mockRejectedValueOnce(new Error("upstream unavailable"));
+    generateSiteMock.mockRejectedValueOnce(new ModelRequestError("upstream unavailable", { reasoning: "先确认社区咖啡店的目标。" }));
     const state = await createDraftProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网" });
     const failed = await runProjectGeneration({
       projectId: state.project.id,
@@ -103,6 +106,7 @@ describe("异步项目生成", () => {
     });
     expect(failed.tasks[0].status).toBe("failed");
     expect(failed.tasks[0].error).toContain("upstream unavailable");
+    expect(failed.tasks[0].reasoning).toBe("先确认社区咖啡店的目标。");
     expect(failed.project.status).toBe("error");
     expect(failed.files).toEqual([]);
     expect(failed.versions).toEqual([]);
@@ -113,5 +117,34 @@ describe("异步项目生成", () => {
   it("没有模型配置时不会创建无法进行的草稿", async () => {
     resetProviderEnv();
     await expect(createDraftProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网" })).rejects.toThrow("尚未配置模型");
+  });
+
+  it("失败后可以在同一草稿重新生成，不重复添加用户消息", async () => {
+    generateSiteMock.mockRejectedValueOnce(new Error("upstream unavailable"));
+    const state = await createDraftProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网" });
+    const failed = await runProjectGeneration({
+      projectId: state.project.id,
+      ownerId: OWNER,
+      taskId: state.tasks[0].id,
+      prompt: "为杭州一家精品咖啡品牌做官网",
+    });
+    expect(failed.tasks[0].status).toBe("failed");
+
+    const retried = await retryProjectGeneration({ projectId: state.project.id, ownerId: OWNER });
+    expect(retried.state.tasks).toHaveLength(2);
+    expect(retried.state.tasks[0].id).toBe(retried.taskId);
+    expect(retried.state.tasks[0].status).toBe("analyzing");
+    expect(retried.state.project.status).toBe("draft");
+    expect(retried.state.messages).toHaveLength(1);
+
+    const final = await runProjectGeneration({
+      projectId: state.project.id,
+      ownerId: OWNER,
+      taskId: retried.taskId,
+      prompt: state.project.prompt,
+    });
+    expect(final.tasks.find((task) => task.id === retried.taskId)?.status).toBe("completed");
+    expect(final.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+    expect(final.versions).toHaveLength(1);
   });
 });

@@ -231,6 +231,22 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     [projectId, bumpPreview, showNotice],
   );
 
+  const handleRetryGeneration = useCallback(
+    async () => {
+      try {
+        const payload = await apiRequest<{ state: WorkspaceState; taskId: string }>(`/api/projects/${projectId}/retry`, {
+          method: "POST",
+        });
+        setState(payload.state);
+        setActiveTaskId(payload.taskId);
+        showNotice({ tone: "info", text: "已重新开始生成" });
+      } catch (error) {
+        showNotice({ tone: "error", text: error instanceof Error ? error.message : "重试生成失败" });
+      }
+    },
+    [projectId, showNotice],
+  );
+
   const applyState = useCallback(
     (next: WorkspaceState, options?: { preview?: boolean }) => {
       setState(next);
@@ -302,6 +318,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             activeTaskId={activeTaskId}
             onSend={handleSend}
             onCancelTask={handleCancelTask}
+            onRetryGeneration={handleRetryGeneration}
             onClearSelection={() => {
               setSelectedElement(null);
               setSelectionMode(false);

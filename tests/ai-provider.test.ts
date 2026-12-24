@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NoObjectGeneratedError } from "ai";
 import { runStaticChecks } from "@/lib/projects/runtime-check";
 import { renderSiteFiles } from "@/lib/projects/templates";
 import type { ProjectFile } from "@/lib/types";
@@ -13,6 +14,7 @@ vi.mock("ai", async (importOriginal) => {
 
 import { editSiteWithModel } from "@/lib/ai/edit-site";
 import { generateSite } from "@/lib/ai/build-site";
+import { siteDraftSchema } from "@/lib/ai/site-plan";
 import { MODEL_SUGGESTIONS } from "@/lib/ai/model-catalog";
 import { ModelNotConfiguredError, ModelRequestError, providerStatus, resolveProvider } from "@/lib/ai/provider";
 import { clearStoredModelSettings, getModelSettingsView, saveModelSettings } from "@/lib/ai/model-settings";
@@ -119,10 +121,11 @@ describe("模型候选列表", () => {
 describe("网站生成", () => {
   it("模型返回结构化蓝图后渲染出通过静态检查的多文件项目", async () => {
     process.env.OPENAI_API_KEY = "test-openai-key";
-    generateTextMock.mockResolvedValue({ output: makeSiteDraft() });
+    generateTextMock.mockResolvedValue({ output: makeSiteDraft(), reasoningText: "先确认品牌定位，再规划页面结构。" });
     const result = await generateSite({ prompt: "为杭州一家精品咖啡品牌做官网" });
     expect(result.provider).toBe("openai");
     expect(generateTextMock).toHaveBeenCalledTimes(1);
+    expect(result.reasoning).toBe("先确认品牌定位，再规划页面结构。");
     expect(result.files.some((file) => file.path === "index.html")).toBe(true);
     expect(runStaticChecks(result.files).ok).toBe(true);
   });
@@ -137,6 +140,35 @@ describe("网站生成", () => {
     generateTextMock.mockRejectedValueOnce(new Error("network down"));
     await expect(generateSite({ prompt: "做一个咖啡品牌官网" })).rejects.toBeInstanceOf(ModelRequestError);
     expect(generateTextMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("模型首次返回不符合 schema 的站点蓝图时会自动重试一次", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    const schemaError = new NoObjectGeneratedError({
+      message: "No object generated: response did not match schema.",
+      text: "{}",
+      response: {},
+      usage: {} as never,
+      finishReason: "stop",
+    } as never);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    generateTextMock.mockRejectedValueOnce(schemaError).mockResolvedValueOnce({ output: makeSiteDraft() });
+    const result = await generateSite({ prompt: "做一个社区咖啡店预约点单的页面" });
+    expect(generateTextMock).toHaveBeenCalledTimes(2);
+    expect(result.files.length).toBeGreaterThan(0);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("站点蓝图允许少量超量数组，渲染前会裁剪到页面需要的数量", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    const draft = makeSiteDraft({
+      stats: [...makeSiteDraft().stats, { value: "5", label: "额外一条数据" }, { value: "6", label: "再多一条数据" }],
+    });
+    expect(siteDraftSchema.safeParse(draft).success).toBe(true);
+    generateTextMock.mockResolvedValue({ output: draft });
+    const result = await generateSite({ prompt: "为杭州一家精品咖啡品牌做官网" });
+    expect(result.spec.stats).toHaveLength(4);
   });
 });
 

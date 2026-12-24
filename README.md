@@ -8,6 +8,7 @@ Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想�
 
 - **一句话生成网站**：输入中文需求，选择自动 / 企业官网 / 活动落地页 / 工作台应用，生成可构建的 React + Vite + Mantine 多文件项目；创建请求立即返回并打开项目工作台，用户的原始需求进入左侧对话，生成步骤同步显示在对话上下文中，可随时「停止生成」。未配置模型时明确提示去设置，不再自动降级到 Mock。
 - **对话修改**：任务以「分析需求 → 规划文件变更 → 写入文件 → 静态检查」步骤展示，可轮询进度、停止未完成任务；模型失败或输出不合法时任务标记失败，旧项目保持不变。
+- **生成过程可见**：生成卡片会展示步骤状态与模型的思考文本；结构化输出第一次校验不通过会自动重试一次，仍失败时才终止生成且不写入文件。
 - **隔离预览**：右侧 iframe 真实运行生成页面，支持桌面 / 平板 / 手机尺寸切换、新窗口打开、预览内选中元素并回传选择器，供对话做定向修改。
 - **Code / Files**：CodeMirror 6 语法高亮（含 TSX）代码编辑、按目录层级展开/收起的文件树、新建、重命名、删除、未保存提示、保存后自动生成版本并刷新预览。
 - **可调整工作区**：左侧对话与右侧预览的分隔条支持拖拽、方向键微调和双击恢复默认；把聊天区拉宽，预览仍会自动适配。
@@ -51,7 +52,7 @@ AI Provider（OpenAI 兼容 / AI Gateway） + Vercel API
 
 ```text
 projects/atoms-new/
-├── src/app/                    # 页面与 15 组 API 路由
+├── src/app/                    # 页面与 16 组 API 路由
 │   ├── page.tsx                # 首页：创建项目与最近项目
 │   ├── settings/page.tsx       # 模型设置
 │   ├── projects/[id]/page.tsx  # 项目工作台入口
@@ -152,7 +153,7 @@ npm test
 npm run build
 ```
 
-最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 7 个文件 70 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
+最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 7 个文件 73 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
 
 ## 安全边界
 
@@ -172,7 +173,7 @@ npm run build
 - PostgreSQL / Neon 存储实现与迁移脚本已提供，但当前开发环境没有真实数据库实例，**尚未做过真实数据库集成验证**；Vercel 发布只用 stub fetch 测试了配置与 payload，**尚未调用真实 Vercel API 验证**。
 - `after()` 任务没有自动重试与幂等队列；仅支持一个浏览器访客维度的 Cookie 隔离，不等价于正式账号体系。
 - React 预览不安装新依赖、不从外部拉取资源：只能使用已安装的 React、Mantine、lucide-react 等包，项目内相对路径导入会经过目录守卫；远程字体、远程图片、外部脚本和外部接口按 CSP 被禁止。
-- 模型设置当前是单实例本地文件；多实例部署时各实例不会共享设置，请改用环境变量。模型调用已用实际配置验证生成；模型偶尔返回不匹配 schema 的结构化结果时，任务会失败并可在对话中重试。
+- 模型设置当前是单实例本地文件；多实例部署时各实例不会共享设置，请改用环境变量。模型调用已用实际配置验证生成；模型偶尔返回不匹配 schema 的结构化结果时会自动重试一次，仍失败时任务标记失败并保留当次思考文本；对话里的「重新生成」可在同一草稿上再试。
 
 ## 代码质量与错误处理
 

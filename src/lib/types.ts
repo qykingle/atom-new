@@ -87,6 +87,8 @@ export interface BuildTask {
   filesChanged: string[];
   resultSummary: string[];
   error: string | null;
+  /** 模型在规划阶段展示出的思考文本，便于用户查看生成过程。 */
+  reasoning?: string | null;
   createdAt: string;
   completedAt: string | null;
 }

@@ -20,14 +20,15 @@ export const siteDraftSchema = z.object({
   email: z.string().min(1).max(80),
   address: z.string().min(1).max(100),
   theme: z.enum(["warm", "ink", "blue", "green", "rose"]),
-  services: z.array(z.object({ title: z.string().max(40), description: z.string().max(120), tag: z.string().max(20) })).max(6),
-  cases: z.array(z.object({ title: z.string().max(40), category: z.string().max(20), description: z.string().max(120), metric: z.string().max(20) })).max(6),
-  stats: z.array(z.object({ value: z.string().max(12), label: z.string().max(40) })).max(4),
-  process: z.array(z.object({ step: z.string().max(8), title: z.string().max(30), description: z.string().max(100) })).max(5),
-  testimonials: z.array(z.object({ quote: z.string().max(130), name: z.string().max(20), role: z.string().max(30) })).max(4),
-  summary: z.array(z.string().max(80)).min(1).max(5),
+  // 模型偶尔会多写一两条；校验留一点缓冲，渲染前再裁剪到页面需要的数量。
+  services: z.array(z.object({ title: z.string().max(40), description: z.string().max(120), tag: z.string().max(20) })).max(10),
+  cases: z.array(z.object({ title: z.string().max(40), category: z.string().max(20), description: z.string().max(120), metric: z.string().max(20) })).max(10),
+  stats: z.array(z.object({ value: z.string().max(12), label: z.string().max(40) })).max(8),
+  process: z.array(z.object({ step: z.string().max(8), title: z.string().max(30), description: z.string().max(100) })).max(8),
+  testimonials: z.array(z.object({ quote: z.string().max(130), name: z.string().max(20), role: z.string().max(30) })).max(8),
+  summary: z.array(z.string().max(80)).min(1).max(8),
   assistantMessage: z.string().max(500),
-  suggestions: z.array(z.string().max(40)).max(4),
+  suggestions: z.array(z.string().max(40)).max(8),
 });
 
 export type SiteDraft = z.infer<typeof siteDraftSchema>;
