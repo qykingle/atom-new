@@ -156,3 +156,200 @@ button:disabled {
 .atoms-codemirror .cm-focused {
   outline: none;
 }
+
+/* 首页科技感动画主视觉：纯 CSS，无图片请求。 */
+.atoms-hero-art {
+  background:
+    radial-gradient(circle at 78% 22%, rgba(55, 165, 255, 0.2), transparent 34%),
+    radial-gradient(circle at 20% 82%, rgba(140, 91, 255, 0.23), transparent 36%),
+    #07101e;
+}
+
+.atoms-hero-glow {
+  position: absolute;
+  border-radius: 999px;
+  pointer-events: none;
+  filter: blur(58px);
+  opacity: 0.65;
+}
+
+.atoms-hero-glow-a {
+  width: 310px;
+  height: 310px;
+  right: -60px;
+  top: -190px;
+  background: rgba(32, 134, 255, 0.58);
+  animation: atoms-hero-glow-a 11s ease-in-out infinite alternate;
+}
+
+.atoms-hero-glow-b {
+  width: 290px;
+  height: 290px;
+  left: -80px;
+  bottom: -210px;
+  background: rgba(158, 82, 255, 0.5);
+  animation: atoms-hero-glow-b 13s ease-in-out infinite alternate;
+}
+
+.atoms-hero-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(113, 185, 255, 0.11) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(113, 185, 255, 0.11) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: radial-gradient(ellipse 70% 105% at 50% 50%, #000 20%, transparent 83%);
+  -webkit-mask-image: radial-gradient(ellipse 70% 105% at 50% 50%, #000 20%, transparent 83%);
+}
+
+.atoms-hero-scan {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 0;
+  z-index: 2;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(103, 213, 255, 0.8), transparent);
+  box-shadow: 0 0 14px rgba(92, 202, 255, 0.55);
+  animation: atoms-hero-scan 6s ease-in-out infinite;
+}
+
+.atoms-hero-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #67dfad;
+  box-shadow: 0 0 12px rgba(103, 223, 173, 0.9);
+  animation: atoms-hero-dot 2.4s ease-in-out infinite;
+}
+
+.atoms-hero-atom {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.atoms-hero-orbit-wrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.atoms-hero-orbit {
+  position: relative;
+  width: min(390px, 78vw);
+  height: 86px;
+  border: 1px solid rgba(125, 212, 255, 0.35);
+  border-radius: 999px;
+  box-shadow: inset 0 0 28px rgba(70, 166, 255, 0.08);
+  animation: atoms-hero-orbit 20s linear infinite;
+}
+
+.atoms-hero-orbit::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: #8be7ff;
+  box-shadow: 0 0 12px #70d8ff;
+}
+
+.atoms-hero-orbit-slow { animation-duration: 28s; border-color: rgba(143, 173, 255, 0.3); }
+.atoms-hero-orbit-fast { animation-duration: 15s; border-color: rgba(125, 231, 255, 0.3); }
+
+.atoms-hero-core {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  width: 58px;
+  height: 58px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  color: #061423;
+  background: linear-gradient(145deg, #5ec5ff, #786bff 68%, #b06bff);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.18) inset,
+    0 0 38px rgba(74, 167, 255, 0.55);
+  animation: atoms-hero-core-pulse 4.2s ease-in-out infinite;
+}
+
+.atoms-hero-chip {
+  position: absolute;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(145, 203, 255, 0.2);
+  border-radius: 999px;
+  background: rgba(8, 20, 36, 0.62);
+  padding: 5px 10px;
+  color: #c8dcf4;
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.atoms-hero-chip-left { left: 18px; bottom: 18px; animation: atoms-hero-float 6s ease-in-out infinite alternate; }
+.atoms-hero-chip-right { right: 18px; top: 38px; animation: atoms-hero-float 7s ease-in-out -2.3s infinite alternate; }
+
+@keyframes atoms-hero-glow-a {
+  from { transform: translate3d(0, 0, 0) scale(1); opacity: 0.56; }
+  to { transform: translate3d(-34px, 32px, 0) scale(1.12); opacity: 0.74; }
+}
+
+@keyframes atoms-hero-glow-b {
+  from { transform: translate3d(0, 0, 0) scale(1.04); opacity: 0.58; }
+  to { transform: translate3d(38px, -22px, 0) scale(1.15); opacity: 0.7; }
+}
+
+@keyframes atoms-hero-scan {
+  0% { transform: translateY(18px); opacity: 0; }
+  16% { opacity: 0.75; }
+  82% { opacity: 0.3; }
+  100% { transform: translateY(245px); opacity: 0; }
+}
+
+@keyframes atoms-hero-orbit {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes atoms-hero-core-pulse {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18) inset, 0 0 38px rgba(74, 167, 255, 0.52); }
+  50% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18) inset, 0 0 58px rgba(104, 165, 255, 0.76); }
+}
+
+@keyframes atoms-hero-float {
+  from { transform: translateY(0); }
+  to { transform: translateY(-5px); }
+}
+
+@keyframes atoms-hero-dot {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+@media (max-width: 520px) {
+  .atoms-hero-chip-right { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .atoms-hero-glow,
+  .atoms-hero-scan,
+  .atoms-hero-orbit,
+  .atoms-hero-core,
+  .atoms-hero-chip,
+  .atoms-hero-dot {
+    animation: none;
+  }
+}

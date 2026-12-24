@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
@@ -23,6 +22,7 @@ import type { ProjectSummary, ProjectType } from "@/lib/types";
 import { ApiRequestError, apiRequest, formatRelativeTime } from "@/lib/client/api";
 import { Select } from "@/components/ui/select";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import { HeroArtwork } from "./HeroArtwork";
 
 interface SystemStatus {
   storage: {
@@ -45,14 +45,6 @@ interface SystemStatus {
     label: string;
   };
 }
-
-const HERO_IMAGES = [
-  { src: "/hero/wave-dream.webp", alt: "彩色抽象波纹灵感封面" },
-  { src: "/hero/blue-current.webp", alt: "蓝色流线抽象灵感封面" },
-  { src: "/hero/paper-arc.webp", alt: "浅色弧线纸感灵感封面" },
-  { src: "/hero/sunny-studio.webp", alt: "明亮窗边工作台灵感封面" },
-  { src: "/hero/paint-brushes.webp", alt: "彩色画笔灵感封面" },
-];
 
 const SUGGESTION_POOL = [
   "为杭州一家精品咖啡烘焙品牌做官网，强调手冲、门店和订阅服务",
@@ -78,10 +70,6 @@ const SUGGESTION_POOL = [
   "做一个自由职业者项目报价器，可以按工时和项目阶段估算价格",
   "为本地循环商店做官网，介绍寄卖规则、在售好物和回收流程",
 ];
-
-function pickRandomHero() {
-  return HERO_IMAGES[Math.floor(Math.random() * HERO_IMAGES.length)];
-}
 
 function pickRandomSuggestions(previous: string[] = [], count = 3): string[] {
   for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -115,14 +103,12 @@ export function ProjectHome() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [heroImage, setHeroImage] = useState<(typeof HERO_IMAGES)[number] | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>(() => SUGGESTION_POOL.slice(0, 3));
   const { ask: confirm, dialog: confirmDialog } = useConfirmDialog();
 
   useEffect(() => {
-    // 首屏挂载后随机换一张主视觉和三条建议；未挂载前渲染稳定占位，避免 hydration 不一致。
+    // 首屏挂载后随机换三条建议；未挂载前渲染稳定的初始列表，避免 hydration 不一致。
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setHeroImage(pickRandomHero());
     setSuggestions(pickRandomSuggestions());
   }, []);
 
@@ -289,25 +275,7 @@ export function ProjectHome() {
             </div>
 
             <section className="mx-auto w-full max-w-[720px] pt-10 sm:pt-14">
-              <div className="relative mb-7 h-[170px] w-full overflow-hidden rounded-[26px] border border-[#e2d7c7] bg-[#efe7da] shadow-[0_22px_55px_rgba(62,45,26,0.12)] sm:h-[230px]">
-                {heroImage ? (
-                  <Image
-                    src={heroImage.src}
-                    alt={heroImage.alt}
-                    fill
-                    priority
-                    sizes="(max-width: 768px) 100vw, 720px"
-                    className="object-cover"
-                  />
-                ) : (
-                  <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_25%,#f6dcc0,transparent_40%),radial-gradient(circle_at_78%_75%,#cddced,transparent_42%),linear-gradient(135deg,#f5ede1,#e7ddcd)]" />
-                )}
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#1b140e]/25 via-transparent to-transparent" />
-                <span className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full border border-white/60 bg-white/80 px-2.5 py-1 text-[10px] font-medium text-[#5b4a37] backdrop-blur">
-                  <Sparkles className="h-3 w-3" />
-                  随机灵感
-                </span>
-              </div>
+              <HeroArtwork />
 
               <div className="text-center">
                 <h1 className="text-[30px] font-semibold leading-[1.2] tracking-[-0.035em] sm:text-[38px]">你今天想创造什么？</h1>
