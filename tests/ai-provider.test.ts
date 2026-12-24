@@ -17,8 +17,7 @@ import { generateSite } from "@/lib/ai/build-site";
 import { generateFreeformSite } from "@/lib/ai/freeform";
 import { siteDraftSchema } from "@/lib/ai/site-plan";
 import { MODEL_SUGGESTIONS } from "@/lib/ai/model-catalog";
-import { getFreeModelStatus } from "@/lib/ai/free-models";
-import { ModelNotConfiguredError, ModelRequestError, providerStatus, resolveModelAttempts, resolveProvider } from "@/lib/ai/provider";
+import { ModelNotConfiguredError, ModelRequestError, providerStatus, resolveProvider } from "@/lib/ai/provider";
 import { clearStoredModelSettings, getModelSettingsView, saveModelSettings } from "@/lib/ai/model-settings";
 
 let cleanupStore: () => void;
@@ -29,16 +28,6 @@ beforeEach(() => {
   generateTextMock.mockReset();
   streamTextMock.mockReset();
 });
-
-function streamResult(output: unknown, failure?: Error) {
-  const partialObjectStream = (async function* () {
-    if (output) yield output;
-  })();
-  return {
-    partialOutputStream: partialObjectStream,
-    output: failure ? Promise.reject(failure) : Promise.resolve(output),
-  };
-}
 
 afterEach(() => {
   cleanupStore();
@@ -78,18 +67,6 @@ describe("模型设置", () => {
     expect(status.mode).toBe("gateway");
   });
 
-  it("选择“我的模型优先”后自有模型排第一，仍保留免费模型作为回退", async () => {
-    process.env.ATOMS_FREE_MODELS = "on";
-    process.env.OPENAI_API_KEY = "test-openai-key";
-    process.env.OPENAI_MODEL = "custom-model";
-    const customFirst = await resolveModelAttempts("custom-first");
-    expect(customFirst[0].source).toBe("env");
-    expect(customFirst[0].modelId).toBe("custom-model");
-    expect(customFirst.some((item) => item.source === "free")).toBe(true);
-    const freeFirst = await resolveModelAttempts("free-first");
-    expect(freeFirst[0].source).toBe("free");
-    expect(freeFirst.at(-1)?.modelId).toBe("custom-model");
-  });
 
   it("保存页面设置后生效，且状态视图不回传 API Key", async () => {
     const secret = "sk-this-must-never-leave-the-server";
@@ -145,42 +122,7 @@ describe("模型候选列表", () => {
 });
 
 describe("网站生成", () => {
-  it("默认优先使用无需 API Key 的匿名免费模型", async () => {
-    process.env.ATOMS_FREE_MODELS = "on";
-    const status = await providerStatus();
-    expect(status.configured).toBe(true);
-    expect(status.source).toBe("free");
-    expect(status.label).toBe("免费模型");
-    expect(status.model).toBe("kilo-auto/free");
-    expect(getFreeModelStatus().enabled).toBe(true);
 
-    streamTextMock.mockReturnValue(streamResult(makeSiteDraft()));
-    const progress: string[] = [];
-    const result = await generateSite({
-      prompt: "为杭州一家精品咖啡品牌做官网",
-      onProgress: (item) => {
-        if (item.detail) progress.push(item.detail);
-      },
-    });
-    expect(streamTextMock).toHaveBeenCalledTimes(1);
-    expect(generateTextMock).not.toHaveBeenCalled();
-    expect(result.provider).toBe("openai");
-    expect(progress.some((detail) => detail.includes("正在整理蓝图"))).toBe(true);
-  });
-
-  it("免费模型全部失败后回退到环境变量里的自定义模型", async () => {
-    process.env.ATOMS_FREE_MODELS = "on";
-    process.env.OPENAI_API_KEY = "test-openai-key";
-    streamTextMock.mockImplementation(() => streamResult(undefined, new Error("free unavailable")));
-    generateTextMock.mockResolvedValueOnce({ output: makeSiteDraft() });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const result = await generateSite({ prompt: "为杭州一家精品咖啡品牌做官网" });
-    expect(streamTextMock).toHaveBeenCalledTimes(4);
-    expect(generateTextMock).toHaveBeenCalledTimes(1);
-    expect(result.files.length).toBeGreaterThan(0);
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
-  });
 
   it("模型返回结构化蓝图后渲染出通过静态检查的多文件项目", async () => {
     process.env.OPENAI_API_KEY = "test-openai-key";
@@ -402,7 +344,7 @@ describe("自由生成", () => {
   });
 
   it("自由生成会通过流式 reasoning 实时回调中间思考", async () => {
-    process.env.ATOMS_FREE_MODELS = "on";
+    process.env.OPENAI_API_KEY = "test-openai-key";
     const output = {
       summary: ["生成贪吃蛇游戏页面"],
       reply: "已生成。",

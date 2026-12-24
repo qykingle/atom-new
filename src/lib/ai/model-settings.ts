@@ -33,7 +33,7 @@ export interface ModelSettingsView {
   model: string;
   baseUrl: string;
   apiKeyConfigured: boolean;
-  source: "settings" | "env" | "session" | "free" | "none";
+  source: "settings" | "env" | "session" | "none";
   updatedAt: string | null;
   hasSavedSettings: boolean;
 }

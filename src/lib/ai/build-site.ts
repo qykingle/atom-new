@@ -100,14 +100,14 @@ export async function generateSite(args: {
 }): Promise<GeneratedSite> {
   const candidates = await resolveModelAttempts();
   if (candidates.length === 0) {
-    throw new ModelNotConfiguredError("当前没有可用的免费模型，请在模型设置中填写 API Key。");
+    throw new ModelNotConfiguredError("当前没有可用的模型，请在模型设置中填写 API Key 和模型名称。");
   }
 
   let lastError: unknown = new Error("没有模型返回结果");
   let lastReasoning: string | undefined;
   const failures: string[] = [];
   for (const candidate of candidates) {
-    const maxAttempts = candidate.source === "free" ? 1 : 2;
+    const maxAttempts = 2;
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       try {
         let output: SiteDraft | undefined;
@@ -116,12 +116,11 @@ export async function generateSite(args: {
           model: candidate.model,
           system: BUILD_SYSTEM_PROMPT,
           prompt: `用户需求：${args.prompt}\n指定项目类型：${args.projectType ?? "根据需求判断"}\n当前年份：2026`,
-          temperature: candidate.source === "free" ? 0.35 : 0.65,
-          ...(candidate.source === "free" ? { maxOutputTokens: 12_000 } : {}),
+          temperature: 0.65,
           output: Output.object({ schema: siteDraftSchema }),
         };
 
-        if (candidate.source === "free") {
+        if (args.onProgress) {
           let latestPartial: unknown = null;
           let lastSent = "";
           let progressChain: Promise<void> = Promise.resolve();
@@ -178,9 +177,7 @@ export async function generateSite(args: {
       } catch (error) {
         lastError = error;
         lastReasoning = candidate.getReasoningText?.() ?? lastReasoning;
-        const label = candidate.source === "free"
-          ? `免费模型（${candidate.label ?? candidate.name}）`
-          : `我的模型（${candidate.modelId ?? candidate.label ?? candidate.name}）`;
+        const label = `我的模型（${candidate.modelId ?? candidate.label ?? candidate.name}）`;
         const reason = error instanceof Error ? error.message.replace(/\s+/g, " ").trim().slice(0, 180) : "未知错误";
         failures.push(`${label}：${reason}`);
         if (NoObjectGeneratedError.isInstance(error) && attempt + 1 < maxAttempts) {

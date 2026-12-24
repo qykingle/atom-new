@@ -116,7 +116,6 @@ async function requestEditOutput(
     prompt,
     temperature: 0.25,
     maxRetries: 0,
-    ...(candidate.source === "free" ? { maxOutputTokens: 24_000 } : {}),
     output: Output.object({ schema: editResponseSchema }),
   };
   if (!onReasoning) {
@@ -257,7 +256,7 @@ export async function editSiteWithModel(args: {
 }): Promise<EditProposal> {
   const candidates = await resolveModelAttempts();
   if (candidates.length === 0) {
-    throw new ModelNotConfiguredError("当前没有可用的免费模型，请在模型设置中填写 API Key。");
+    throw new ModelNotConfiguredError("当前没有可用的模型，请在模型设置中填写 API Key 和模型名称。");
   }
   const selected = args.selectedElement
     ? `\n用户在预览中选中的元素：${JSON.stringify(args.selectedElement)}。如果用户说“这里/这个按钮/这个区块”，优先修改该元素对应的内容或样式。`
@@ -280,10 +279,7 @@ export async function editSiteWithModel(args: {
       await args.onReasoning?.({
         text: "",
         startNew: true,
-        label:
-          candidate.source === "free"
-            ? `免费模型 · ${candidate.label ?? candidate.modelId ?? candidate.name}`
-            : `我的模型 · ${candidate.modelId ?? candidate.label ?? candidate.name}`,
+        label: `我的模型 · ${candidate.modelId ?? candidate.label ?? candidate.name}`,
       });
       const reasoningSink = args.onReasoning
         ? (text: string) => args.onReasoning?.({ text })
@@ -401,9 +397,7 @@ export async function editSiteWithModel(args: {
               : "静态检查通过",
       };
     } catch (error) {
-      const label = candidate.source === "free"
-        ? `免费模型（${candidate.label ?? candidate.name}）`
-        : `我的模型（${candidate.modelId ?? candidate.label ?? candidate.name}）`;
+      const label = `我的模型（${candidate.modelId ?? candidate.label ?? candidate.name}）`;
       const reason = error instanceof Error ? error.message.replace(/\s+/g, " ").trim().slice(0, 180) : "未知错误";
       failures.push(`${label}：${reason}`);
       console.warn(`[atoms] 修改请求的模型候选 ${candidate.label ?? candidate.modelId ?? candidate.name} 未成功，尝试下一个：${error instanceof Error ? error.message.slice(0, 120) : "未知错误"}`);

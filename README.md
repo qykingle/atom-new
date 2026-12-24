@@ -2,19 +2,19 @@
 
 Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想做的网站，系统生成真实可运行的 React + Vite + Mantine 多文件项目；随后可以继续用中文对话修改、在隔离 iframe 中预览、直接编辑代码与文件、查看静态检查与运行日志、比较并回滚版本，最后把通过检查的版本发布到 Vercel。
 
-它不是静态演示页：前端、后端 API、数据持久化、模型适配、版本服务与发布适配器都在同一个可部署的 Next.js 全栈工程内。模型默认先走无需 API Key 的匿名免费通道；全部不可用时再回退到当前标签页的临时 Key 或服务端配置，不提供 Mock 兜底。
+它不是静态演示页：前端、后端 API、数据持久化、模型适配、版本服务与发布适配器都在同一个可部署的 Next.js 全栈工程内。模型只使用用户自己配置的模型：当前标签页的临时 Key，或服务端环境变量 / 配置文件；不再调用匿名免费模型，也不提供 Mock 兜底。
 
 ## 核心功能
 
 - **一句话生成，模板与自由生成双路由**：常规官网 / 活动落地页 / 任务看板，或需求含糊时使用模板快速生成；明确要求网页游戏、网页幻灯片、自定义互动工具时进入自由生成，模型从最小 React + Vite 脚手架空手设计多文件页面。模板提供 8 套主题配色（含 sunset / violet / ocean）；创建请求立即返回并打开工作台，生成步骤显示在左侧对话上下文，可随时「停止生成」。未配置模型时明确提示去设置，不再自动降级到 Mock。
 - **对话修改与自动修复**：任务以「分析需求 → 规划文件变更 → 写入文件 → 检查并验证页面渲染」步骤展示，可轮询进度、停止未完成任务；模型失败或输出不合法时任务标记失败，旧项目保持不变。每次修改在保存前还会做真实 React 渲染检查；发现缺失导出、render 抛错或渲染为空时，会把具体错误自动发回模型修复（最多 3 次）。仍失败则不保存坏版本，原文件保持不变。
 - **自由生成**：模型可以重写 `src/App.tsx`、`src/styles.css`（子组件写在 App 文件内），按需求自由设计网页游戏、网页幻灯片或互动工具；任务卡片会实时显示「自由设计 → 检查渲染 → 自动修复」阶段，并把模型流式返回的 reasoning 思考写入左侧思考区——思考区可单独收起，换模型和每次自动修复会保留为独立历史轮次；思考结束后阶段会切换为「正在编写页面代码（已生成 N 字）…」；流式模型请求在 60 秒没有任何新片段时才超时，整个生成 150 秒总预算，超时会明确失败而不是一直转圈；保存前同样经过静态检查、真实渲染检查和最多 3 次自动修复。
-- **生成过程可见**：免费流式通道会在生成过程中实时显示模型的思考文本，以及已整理出的品牌、首屏和模块数量等蓝图细节（「模型正在思考」「正在整理蓝图：…」），不是只在完成后出现；结构化输出第一次校验不通过会自动重试一次，仍失败时才终止生成且不写入文件。
+- **生成过程可见**：流式模型通道会在生成过程中实时显示模型的思考文本，以及已整理出的品牌、首屏和模块数量等蓝图细节（「模型正在思考」「正在整理蓝图：…」），不是只在完成后出现；结构化输出第一次校验不通过会自动重试一次，仍失败时才终止生成且不写入文件。
 - **隔离预览**：右侧 iframe 真实运行生成页面，支持桌面 / 平板 / 手机尺寸切换、新窗口打开、预览内选中元素并回传选择器，供对话做定向修改。
 - **Code / Files**：CodeMirror 6 语法高亮（含 TSX）代码编辑、按目录层级展开/收起的文件树、新建、重命名、删除、未保存提示、保存后自动生成版本并刷新预览。
 - **可调整工作区**：左侧对话与右侧预览的分隔条支持拖拽、方向键微调和双击恢复默认；把聊天区拉宽，预览仍会自动适配。
 - **科技感动效**：首页顶部使用纯 CSS 的原子轨道、光晕、网格和扫描线动画，不依赖图片或运行时动画库；下方随机展示 3 条建议，可点「换一批」继续换。
-- **模型设置**：内置匿名免费模型优先（Kilo / OVHcloud / Pollinations / LLM7，按顺序尝试）；免费通道不可用时，`/settings` 可填写自己的 API Key、模型名称和接口地址作为回退。配置后首页右上角可一键在「免费模型 / 我的模型」之间切换；选「我的模型优先」后失败仍会自动回退免费模型，偏好同样只在当前标签页生效。自己填写的 Key 只放在当前标签页的 `sessionStorage`，关闭页面自动清除；接口不返回 Key 内容。
+- **模型设置**：不再接入匿名免费模型。在 `/settings` 填写自己的 API Key、模型名称和可选接口地址（或由服务端环境变量统一配置）后才能生成。自己填写的 Key 只放在当前标签页的 `sessionStorage`，关闭页面自动清除；接口不返回 Key 内容。
 - **Console**：静态检查、渲染烟雾检查结果、预览页运行时错误与 console.error 回传，并可从错误发起 AI 修复指令。
 - **版本**：每次有效 AI 修改或手动保存自动留档，支持查看 Diff、恢复任意可运行版本；回滚前会先备份当前内容。
 - **导出**：下载项目 JSON（含文件、版本与部署元数据），或导出内联单文件 HTML。
@@ -91,7 +91,7 @@ npm install
 npm run dev
 ```
 
-打开 <http://localhost:3000>，无需先配置 Key，会优先尝试内置免费模型。免费通道失败后可进入「模型设置」（`/settings`）填写自己的 API Key、模型名称和可选的接口地址；这些 Key 只保存在当前标签页的 `sessionStorage`，关闭页面自动清除，不写入服务端。服务端仍兼容旧的环境变量 / `ATOMS_MODEL_SETTINGS_FILE` 作为最终回退配置。本地项目数据默认写入 `.data/atoms-workspace.json`，可用 `ATOMS_LOCAL_DATA_FILE` 指定其他位置。需要重置本地项目数据时，停止服务后删除该 JSON 文件即可。
+打开 <http://localhost:3000>，先进入「模型设置」（`/settings`）填写自己的 API Key、模型名称和可选的接口地址；这些 Key 只保存在当前标签页的 `sessionStorage`，关闭页面自动清除，不写入服务端。也兼容服务端环境变量 / `ATOMS_MODEL_SETTINGS_FILE` 配置。本地项目数据默认写入 `.data/atoms-workspace.json`，可用 `ATOMS_LOCAL_DATA_FILE` 指定其他位置。需要重置本地项目数据时，停止服务后删除该 JSON 文件即可。
 
 ## 环境变量
 
@@ -100,10 +100,9 @@ npm run dev
 | `DATABASE_URL` | Vercel 部署必填 | PostgreSQL 连接串；本地不填时使用 JSON 文件存储 |
 | `DB_DRIVER` | 否 | 填 `postgres-js` 可强制普通驱动；`neon.tech` / `neon.build` 默认走 Neon HTTP 驱动 |
 | `ATOMS_LOCAL_DATA_FILE` | 否 | 仅本地 JSON 模式，自定义持久化文件路径 |
-| `ATOMS_FREE_MODELS` | 否 | 默认开启匿名免费通道；设 `off` 可禁用并只使用自己的 Key / 服务端配置 |
 | `ATOMS_MODEL_SETTINGS_FILE` | 否 | 服务端兼容的回退模型配置文件；默认 `.data/atoms-model-settings.json`，页面「保存到当前标签页」不会写入它 |
 | `NEXT_PUBLIC_APP_URL` | 否 | 应用外部访问地址，用于部署元信息 |
-| `OPENAI_API_KEY` | 否 | OpenAI 或兼容服务的环境变量密钥；免费通道和标签页临时 Key 都不可用时生效 |
+| `OPENAI_API_KEY` | 否 | OpenAI 或兼容服务的环境变量密钥；没有标签页临时 Key 时使用 |
 | `OPENAI_MODEL` | 否 | 默认 `gpt-4.1-mini` |
 | `OPENAI_BASE_URL` | 否 | 兼容 OpenAI 协议的自建服务地址 |
 | `AI_GATEWAY_API_KEY` | 否 | Vercel AI Gateway 密钥；也可用平台注入的 `VERCEL_OIDC_TOKEN` |
@@ -113,15 +112,14 @@ npm run dev
 | `VERCEL_PROJECT_NAME` | 否 | 发布项目名的固定前缀，未填按项目名与项目 ID 哈希生成 |
 | `VERCEL_DEPLOY_TARGET` | 否 | `production`（默认）或 `preview` |
 
-模型尝试顺序：**匿名免费通道（Kilo → OVHcloud → Pollinations → LLM7）→ 当前标签页 `sessionStorage` 中的临时 Key → 服务端回退配置 / 环境变量**。设置 `ATOMS_FREE_MODELS=off` 可关闭免费通道。全部不可用时返回 `MODEL_NOT_CONFIGURED` 并引导去设置；模型请求失败或输出不合法时返回错误，不会回退 Mock，也不会污染原项目。
+模型来源优先级：**当前标签页 `sessionStorage` 中的临时 Key → 服务端保存的配置 → 环境变量**，只使用当前生效的一层。没有可用配置时返回 `MODEL_NOT_CONFIGURED` 并引导去设置；模型请求失败或输出不合法时返回错误，不会回退 Mock，也不会污染原项目。匿名免费模型已移除。
 
 ## 模型设置
 
 - 页面「模型设置」支持 OpenAI 兼容接口（API Key、模型名称、可选 Base URL）和 Vercel AI Gateway（API Key、模型名称）。
-- 填写自定义 Base URL 的 OpenAI 兼容接口（如 DeepSeek）使用 Chat Completions；只有官方 OpenAI 默认地址仍使用 Responses API。候选全部失败时，报错按尝试顺序列出「我的模型」与免费模型各自的真实原因，避免只看到最后一条免费额度报错。
+- 填写自定义 Base URL 的 OpenAI 兼容接口（如 DeepSeek）使用 Chat Completions；只有官方 OpenAI 默认地址仍使用 Responses API。模型请求失败时会直接显示当前模型的具体错误原因，便于检查接口地址或模型名。
 - 模型名称框带主流模型候选列表（按服务商切换，输入关键字可筛选）；不是只读下拉，未列出的模型名称可以直接输入。候选仅作参考，具体可用模型以你的服务商账号和接口返回为准。
 - 自己填写的 API Key 只保存在当前标签页的 `sessionStorage`，通过同源请求头 `x-atoms-model-session` 发给服务端；关闭页面后自动清除，不写入服务端。API 响应只返回 `configured`、provider、model、base URL 等元信息，**不返回 API Key**。
-- 匿名免费通道不保证稳定，第三方可能调整限额或下线；免费通道返回的提示词会发给对应服务商。服务端环境变量仍是平台级回退配置，作为多实例部署的稳定兜底。
 - 模型只负责返回结构化站点蓝图或文件修改操作；文件由确定性模板渲染和服务端校验后写入。
 
 ## 数据库与迁移
@@ -157,7 +155,7 @@ npm test
 npm run build
 ```
 
-最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 10 个文件 99 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
+最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 9 个文件 94 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
 
 ## 安全边界
 
@@ -166,7 +164,7 @@ npm run build
 - **预览隔离**：iframe 使用 `sandbox="allow-scripts allow-forms allow-popups allow-modals"`，**不包含 `allow-same-origin`**，因此预览页面无法读取主站 Cookie、localStorage 或父页面 DOM；响应带 `Content-Security-Policy`（`default-src 'none'`、`connect-src 'none'`、`frame-ancestors 'self'` 等），并禁用远程脚本、`eval`、`new Function`、`document.write` 和外部 `fetch`。
 - **资源内联**：旧静态项目构建预览文档时将 CSS / JS 内联，转义脚本与样式中的关闭标签，防止 `</script>` 等内容逃逸；SVG 图片转 data URL。React 项目由服务端 esbuild 将 `src/main.tsx` 打成 IIFE，只允许导入项目内文件和已安装的 npm 包，再把 bundle 内联到沙盒 iframe。保存前还会把同一套文件编译进独立 Node 子进程做 React 服务端渲染烟雾检查：清空环境变量、8 秒超时、禁止项目代码导入 Node 内置模块或项目目录外文件。
 - **发布边界**：`VERCEL_TOKEN` 只在服务端读取，不会出现在前端 bundle、状态接口或错误信息中；Vercel 返回的错误消息会对 `Bearer` Token 脱敏。
-- **模型密钥边界**：标签页临时 Key 只放在 `sessionStorage` 并随同源请求头发送，不写入服务端、不出现在页面正文或 API 响应；关闭页面自动清除。免费匿名通道会把提示词发送给第三方服务商，不要提交敏感信息。服务端环境变量配置对所有访客共享，公开多用户部署仍需要访问控制或平台统一 Key。
+- **模型密钥边界**：标签页临时 Key 只放在 `sessionStorage` 并随同源请求头发送，不写入服务端、不出现在页面正文或 API 响应；关闭页面自动清除。模型请求会把提示词发送给你配置的模型服务商，不要提交敏感信息。服务端环境变量配置对所有访客共享，公开多用户部署仍需要访问控制或平台统一 Key。
 - **不承诺任意代码执行安全**：当前预览只针对受控模板生成并可在 Code 中编辑的 React/TSX 文件做 esbuild 打包；保存前的渲染烟雾检查跑在带超时和环境隔离的独立 Node 子进程中，但仍不是生产级任意不受信任代码沙箱。如未来需要运行用户自由编写的 Node 工程或任意包，应接入 Vercel Sandbox 等隔离执行服务并单独威胁建模。
 
 ## 已知限制
@@ -179,7 +177,7 @@ npm run build
 - React 预览不安装新依赖、不从外部拉取资源：只能使用已安装的 React、Mantine、lucide-react 等包，项目内相对路径导入会经过目录守卫；远程字体、远程图片、外部脚本和外部接口按 CSP 被禁止。
 - 暂不支持生成视频（首页「视频」入口标记为“暂不支持”并给了说明，可先做网页幻灯片、网页游戏或互动工具）。
 - 网页幻灯片目前由 React 自由生成实现（整屏翻页、键盘/点击、进度、全屏入口），页数严格按用户明确要求（说 4 页就是 4 页，未指定时才默认 6-8 页），没有直接安装 Slidev 或 Reveal.js。调研结论：Slidev 是 Vue 3 + Vite 的 Markdown-first 幻灯片框架，Reveal.js 是 HTML/JS 演示框架；当前项目预览栈是 React + Vite，后续可以把 Reveal.js 作为模板库接入，但不会直接引入 Vue 技术栈。
-- 匿名免费通道（Kilo / OVHcloud / Pollinations / LLM7）可能限流、调整模型或下线；自动回退到用户临时 Key 或服务端配置，不保证免费通道长期可用。标签页 Key 关闭页面即失效；需要平台统一稳定模型时请用服务端环境变量。模型偶尔返回不匹配 schema 的结构化结果时会自动重试一次，仍失败时任务标记失败并保留当次思考文本；对话里的「重新生成」可在同一草稿上再试。
+- 匿名免费模型已移除，生成前必须配置自己的模型。标签页 Key 关闭页面即失效；需要平台统一稳定模型时请用服务端环境变量。模型偶尔返回不匹配 schema 的结构化结果时会自动重试一次，仍失败时任务标记失败并保留当次思考文本；对话里的「重新生成」可在同一草稿上再试。
 
 ## 代码质量与错误处理
 

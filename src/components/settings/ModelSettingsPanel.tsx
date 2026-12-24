@@ -30,14 +30,13 @@ interface ModelSettingsView {
   model: string;
   baseUrl: string;
   apiKeyConfigured: boolean;
-  source: "session" | "settings" | "env" | "free" | "none";
+  source: "session" | "settings" | "env" | "none";
   updatedAt: string | null;
   hasSavedSettings: boolean;
 }
 
 interface SettingsPayload {
   settings: ModelSettingsView;
-  freeModels?: { enabled: boolean; models: Array<{ label: string; model: string }> };
 }
 
 const PROVIDER_OPTIONS: Array<{ value: ProviderName; label: string; description: string }> = [
@@ -52,7 +51,6 @@ const PROVIDER_LABELS: Record<ProviderName, string> = {
 
 function sourceLabel(settings: ModelSettingsView): string {
   if (settings.source === "session") return "仅当前标签页有效 · 关闭页面自动清除";
-  if (settings.source === "free") return "内置免费模型 · 无需 API Key";
   if (settings.source === "settings") return "来自页面保存的设置";
   if (settings.source === "env") return "来自服务端环境变量";
   return "尚未配置";
@@ -70,7 +68,6 @@ export function ModelSettingsPanel() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { ask: confirm, dialog: confirmDialog } = useConfirmDialog();
-  const freeModels = payload?.freeModels;
   const modelOptions = useMemo(
     () => MODEL_SUGGESTIONS[provider].map((item) => ({ value: item.value, meta: item.family })),
     [provider],
@@ -120,7 +117,7 @@ export function ModelSettingsPanel() {
     const existingSession = readBrowserSessionModelSettings();
     const nextApiKey = apiKey.trim() || existingSession?.apiKey || "";
     if (!nextApiKey) {
-      setError("请输入 API Key。免费模型会自动优先尝试；填写的 Key 只用于当前标签页。");
+      setError("请输入 API Key。Key 只用于当前标签页，关闭页面后自动清除。");
       return;
     }
     if (baseUrl.trim() && !/^https?:\/\//i.test(baseUrl.trim())) {
@@ -138,7 +135,7 @@ export function ModelSettingsPanel() {
       });
       const data = await apiRequest<SettingsPayload>("/api/settings/model");
       applyPayload(data);
-      setNotice("已保存到当前标签页。回首页右上角可一键切换「我的模型」；关闭页面后会自动清除。");
+      setNotice("已保存到当前标签页。关闭页面后会自动清除。");
     } catch (reason) {
       setError(reason instanceof ApiRequestError ? reason.message : "保存模型设置失败，请稍后重试");
     } finally {
@@ -150,11 +147,11 @@ export function ModelSettingsPanel() {
     if (clearing) return;
     const hasSession = Boolean(readBrowserSessionModelSettings());
     const confirmed = await confirm({
-      title: hasSession ? "清除当前标签页的临时 API Key？" : "清除服务端回退模型配置？",
+      title: hasSession ? "清除当前标签页的临时 API Key？" : "清除服务端保存的模型配置？",
       description: hasSession
         ? "关闭页面时它也会自动清除。"
-        : "免费模型仍会优先尝试，之后的请求会在没有回退配置的情况下继续。",
-      confirmLabel: hasSession ? "清除临时 Key" : "清除回退配置",
+        : "清除后，如果环境变量里也没有配置，页面会提示尚未配置模型。",
+      confirmLabel: hasSession ? "清除临时 Key" : "清除服务端配置",
       tone: "danger",
     });
     if (!confirmed) return;
@@ -198,7 +195,7 @@ export function ModelSettingsPanel() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#9a8f7e]">MODEL SETTINGS</p>
           <h1 className="mt-2 text-[28px] font-semibold tracking-[-0.03em] sm:text-[32px]">模型设置</h1>
           <p className="mt-3 max-w-[560px] text-[13px] leading-6 text-[#777166]">
-            默认使用内置免费模型，免费通道不可用时回退到你填写的 API Key。保存后可在首页右上角一键切换「我的模型优先」；偏好与 Key 只对当前标签页有效，关闭页面自动清除。
+            填写自己的 API Key、模型名称和可选接口地址后即可开始生成。Key 只保存在当前标签页，关闭页面自动清除，不写入服务端。
           </p>
         </header>
 
@@ -216,39 +213,28 @@ export function ModelSettingsPanel() {
           <>
             <section
               className={`mt-7 flex items-start gap-3 rounded-2xl border px-4 py-3.5 ${
-                freeModels?.enabled || settings?.configured
+                settings?.configured
                   ? "border-[#c8ddce] bg-[#f4faf5]"
                   : "border-[#ead8bd] bg-[#fffaf1]"
               }`}
             >
               <span
                 className={`mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-                  freeModels?.enabled || settings?.configured ? "bg-[#deefe3] text-[#347150]" : "bg-[#f4e6d1] text-[#99632c]"
+                  settings?.configured ? "bg-[#deefe3] text-[#347150]" : "bg-[#f4e6d1] text-[#99632c]"
                 }`}
               >
-                {freeModels?.enabled || settings?.configured ? <Check className="h-4 w-4" /> : <CircleAlert className="h-4 w-4" />}
+                {settings?.configured ? <Check className="h-4 w-4" /> : <CircleAlert className="h-4 w-4" />}
               </span>
               <div className="min-w-0">
                 <p className="text-[13px] font-medium text-[#322c25]">
-                  {freeModels?.enabled
-                    ? settings?.configured
-                      ? `免费优先 · 回退配置：${settings.provider ? PROVIDER_LABELS[settings.provider] : ""} / ${settings.model}`
-                      : "免费优先 · 无需 API Key"
-                    : settings?.configured
+                  {settings?.configured
                     ? `当前生效：${settings.provider ? PROVIDER_LABELS[settings.provider] : ""} / ${settings.model}`
-                    : "当前还没有可用模型"}
+                    : "当前还没有配置模型"}
                 </p>
                 <p className="mt-1 text-[11px] leading-5 text-[#827a6e]">
-                  {freeModels?.enabled
-                    ? `先按顺序尝试 ${freeModels.models.map((item) => item.label).join(" → ")}`
-                    : settings ? sourceLabel(settings) : ""}
+                  {settings?.configured ? sourceLabel(settings) : "请填写 API Key 和模型名称"}
                   {settings?.updatedAt ? ` · 保存于 ${new Date(settings.updatedAt).toLocaleString("zh-CN")}` : ""}
                 </p>
-                {freeModels?.enabled && settings?.configured ? (
-                  <p className="mt-0.5 text-[11px] leading-5 text-[#827a6e]">
-                    免费全部不可用时：{sourceLabel(settings)}
-                  </p>
-                ) : null}
               </div>
             </section>
 
@@ -301,8 +287,8 @@ export function ModelSettingsPanel() {
                         settings?.source === "session"
                           ? "当前标签页已保存，留空保持不变"
                           : settings?.hasSavedSettings
-                            ? "可选：填写临时 Key 覆盖回退配置"
-                            : "免费模型不可用时回退，填写 API Key"
+                            ? "可选：填写临时 Key 覆盖服务端配置"
+                            : "请输入 API Key"
                       }
                       className="h-10 w-full rounded-lg border border-[#dfd9cd] bg-[#fcfbf8] pl-9 pr-3 text-[13px] text-[#2d2821] outline-none transition placeholder:text-[#aca498] focus:border-[#b6a386] focus:bg-white focus:ring-3 focus:ring-[#9b7f57]/10"
                     />
@@ -341,11 +327,9 @@ export function ModelSettingsPanel() {
 
               <p className="mt-4 flex items-start gap-2 text-[11px] leading-5 text-[#8f877a]">
                 <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6d8c75]" />
-                {freeModels?.enabled
-                  ? "填写的 API Key 只保存在当前标签页的 sessionStorage，关闭页面后自动清除。免费模型仍会优先尝试，失败后才会回退到你填写的 Key 或服务端配置。"
-                  : settings?.source === "env" && !settings.hasSavedSettings
-                    ? "当前配置来自环境变量。要保存页面设置，请重新填写 API Key；也可以不修改，继续使用环境变量。"
-                    : "保存后，新建项目和后续对话会使用这里的当前标签页配置；关闭页面自动清除，不写入服务端。"}
+                {settings?.source === "env" && !settings.hasSavedSettings
+                  ? "当前配置来自环境变量。要保存页面设置，请重新填写 API Key；也可以不修改，继续使用环境变量。"
+                  : "填写的 API Key 只保存在当前标签页的 sessionStorage，关闭页面后自动清除，不写入服务端。"}
               </p>
 
               {error ? (

@@ -6,10 +6,9 @@ import {
 } from "@/lib/ai/model-settings";
 import { errorResponse, json, readJson } from "@/lib/http/api";
 import { modelSettingsSchema } from "@/lib/validation/schemas";
-import { getFreeModelStatus } from "@/lib/ai/free-models";
 
 async function settingsPayload() {
-  return { settings: await getModelSettingsView(), freeModels: getFreeModelStatus() };
+  return { settings: await getModelSettingsView() };
 }
 
 export async function GET() {

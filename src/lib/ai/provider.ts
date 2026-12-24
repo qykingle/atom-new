@@ -1,9 +1,6 @@
-import { headers } from "next/headers";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createGateway, type LanguageModel } from "ai";
 import type { ProviderName } from "@/lib/types";
-import { FREE_MODEL_CANDIDATES, isFreeModelEnabled, type FreeModelTransport } from "./free-models";
-import { MODEL_PREFERENCE_HEADER, parseModelPreference, type ModelPreference } from "./model-preference";
 import {
   getEffectiveModelSettings,
   type EffectiveModelSettings,
@@ -15,7 +12,7 @@ export interface ResolvedProvider {
   model: LanguageModel;
   /** 从本次 OpenAI 兼容响应的 reasoning_content / reasoning_text 中收集到的文本。 */
   getReasoningText?: () => string | undefined;
-  source?: "free" | "session" | "settings" | "env";
+  source?: "session" | "settings" | "env";
   label?: string;
   modelId?: string;
 }
@@ -83,38 +80,9 @@ function extractReasoningText(payload: unknown): string {
   return Array.from(new Set(parts.map((part) => part.trim()).filter(Boolean))).join("\n\n");
 }
 
-function createReasoningCaptureFetch(
-  capture: (text: string) => void,
-  transport?: FreeModelTransport,
-): typeof fetch {
+function createReasoningCaptureFetch(capture: (text: string) => void): typeof fetch {
   return async (input, init) => {
-    let requestInput: RequestInfo | URL = input;
-    let requestInit = init;
-    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-
-    if (transport === "pollinations-classic" && url.includes("/chat/completions")) {
-      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-      headers.delete("authorization");
-      requestInput = "https://text.pollinations.ai/openai";
-      requestInit = {
-        ...init,
-        method: init?.method ?? (input instanceof Request ? input.method : "POST"),
-        headers,
-        body: input instanceof Request ? await input.clone().text() : init?.body,
-        signal: input instanceof Request ? input.signal : init?.signal,
-      };
-    } else if (transport === "ovh-anonymous") {
-      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-      headers.delete("authorization");
-      if (input instanceof Request) {
-        requestInput = new Request(input, { headers });
-        requestInit = undefined;
-      } else {
-        requestInit = { ...init, headers };
-      }
-    }
-
-    const response = await fetch(requestInput, requestInit);
+    const response = await fetch(input, init);
     try {
       const contentType = response.headers.get("content-type") ?? "";
       if (contentType.includes("json")) {
@@ -180,29 +148,6 @@ async function captureReasoningSse(response: Response, capture: (text: string) =
   }
 }
 
-function buildFreeAttempt(candidate: (typeof FREE_MODEL_CANDIDATES)[number]): ResolvedProvider {
-  let capturedReasoning: string | undefined;
-  const captureFetch = createReasoningCaptureFetch(
-    (text) => {
-      capturedReasoning = text;
-    },
-    candidate.transport,
-  );
-  const provider = createOpenAI({
-    apiKey: "anonymous",
-    baseURL: candidate.baseUrl,
-    fetch: captureFetch,
-  });
-  return {
-    name: "openai",
-    model: provider.chat(candidate.modelId) as unknown as LanguageModel,
-    getReasoningText: () => capturedReasoning,
-    source: "free",
-    label: candidate.label,
-    modelId: candidate.modelId,
-  };
-}
-
 function buildModel(settings: EffectiveModelSettings, captureFetch?: typeof fetch): LanguageModel {
   if (settings.provider === "gateway") {
     const provider = createGateway(settings.apiKey ? { apiKey: settings.apiKey } : undefined);
@@ -236,30 +181,13 @@ function buildSettingsAttempt(settings: EffectiveModelSettings): ResolvedProvide
   };
 }
 
-async function readRequestModelPreference(): Promise<ModelPreference> {
-  try {
-    const requestHeaders = await headers();
-    return parseModelPreference(requestHeaders.get(MODEL_PREFERENCE_HEADER)) ?? "free-first";
-  } catch {
-    return "free-first";
-  }
-}
-
 /**
- * 默认顺序：匿名免费模型 → 当前浏览器会话的临时 Key → 服务端配置 / 环境变量。
- * 用户在当前标签页选择「我的模型优先」时，先试自己的模型，失败后再回退免费模型。
- * 调用方应逐个尝试，直到有模型返回合法结果。
+ * 只使用用户自己配置的模型：当前标签页临时 Key → 服务端保存的配置 / 环境变量。
+ * 不再调用任何匿名免费模型；没有配置时 resolveProvider 会给出未配置错误。
  */
-export async function resolveModelAttempts(preferenceOverride?: ModelPreference): Promise<ResolvedProvider[]> {
-  const freeAttempts: ResolvedProvider[] = [];
-  if (isFreeModelEnabled()) {
-    for (const candidate of FREE_MODEL_CANDIDATES) freeAttempts.push(buildFreeAttempt(candidate));
-  }
+export async function resolveModelAttempts(): Promise<ResolvedProvider[]> {
   const settings = await getEffectiveModelSettings();
-  const customAttempt = settings ? buildSettingsAttempt(settings) : null;
-  const preference = preferenceOverride ?? (await readRequestModelPreference());
-  if (preference === "custom-first" && customAttempt) return [customAttempt, ...freeAttempts];
-  return customAttempt ? [...freeAttempts, customAttempt] : freeAttempts;
+  return settings ? [buildSettingsAttempt(settings)] : [];
 }
 
 export async function resolveProvider(): Promise<ResolvedProvider> {
@@ -279,28 +207,13 @@ export interface ProviderStatus {
   note: string;
   model: string | null;
   source: ModelSettingsView["source"];
-  preference: ModelPreference;
-  freeEnabled: boolean;
-  customConfigured: boolean;
-  customModel: string | null;
-  customSource: EffectiveModelSettings["source"] | null;
 }
 
 export async function providerStatus(): Promise<ProviderStatus> {
-  const settings = await getEffectiveModelSettings();
   const attempts = await resolveModelAttempts();
   const first = attempts[0];
-  const preference: ModelPreference = settings ? await readRequestModelPreference() : "free-first";
-  const selection: Pick<ProviderStatus, "preference" | "freeEnabled" | "customConfigured" | "customModel" | "customSource"> = {
-    preference,
-    freeEnabled: isFreeModelEnabled(),
-    customConfigured: Boolean(settings),
-    customModel: settings?.model ?? null,
-    customSource: settings?.source ?? null,
-  };
   if (!first) {
     return {
-      ...selection,
       configured: false,
       mode: "none",
       label: "未配置模型",
@@ -309,26 +222,11 @@ export async function providerStatus(): Promise<ProviderStatus> {
       source: "none",
     };
   }
-  if (first.source === "free") {
-    return {
-      ...selection,
-      configured: true,
-      mode: first.name,
-      label: "免费模型",
-      note: `优先使用${first.label ?? "免费通道"}：${first.modelId ?? ""}；失败后自动回退`,
-      model: first.modelId ?? null,
-      source: "free",
-    };
-  }
   return {
-    ...selection,
     configured: true,
     mode: first.name,
     label: providerLabel(first.name),
-    note:
-      preference === "custom-first"
-        ? `当前优先使用我的模型：${first.modelId ?? ""}；失败后回退免费模型`
-        : `当前模型：${first.modelId ?? ""}`,
+    note: `当前模型：${first.modelId ?? ""}`,
     model: first.modelId ?? null,
     source: first.source ?? "settings",
   };
