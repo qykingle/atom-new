@@ -4,6 +4,7 @@ export const createProjectSchema = z.object({
   prompt: z.string().trim().min(4, "请至少输入 4 个字描述你想做的网站").max(4000),
   name: z.string().trim().min(1).max(80).optional(),
   projectType: z.enum(["company_site", "landing_page", "web_app"]).optional(),
+  creativeKind: z.enum(["website", "app", "game", "slides", "other"]).optional(),
 });
 
 export const sendMessageSchema = z.object({

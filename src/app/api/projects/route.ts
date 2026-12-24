@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   try {
     const { ownerId } = await getOrCreateOwner();
     const input = createProjectSchema.parse(await readJson(request));
-    const state = await createDraftProject({ ownerId, prompt: input.prompt, name: input.name, projectType: input.projectType });
+    const state = await createDraftProject({ ownerId, prompt: input.prompt, name: input.name, projectType: input.projectType, creativeKind: input.creativeKind });
     const taskId = state.tasks[0]?.id;
     if (!taskId) throw new Error("missing generation task");
     after(async () => {

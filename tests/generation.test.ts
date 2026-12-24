@@ -64,6 +64,17 @@ describe("异步项目生成", () => {
     expect(generateSiteMock).not.toHaveBeenCalled();
   });
 
+  it("用户选择了网页幻灯片类型时，即使提示词没写幻灯片也走 freeform", async () => {
+    const state = await createDraftProject({
+      ownerId: OWNER,
+      prompt: "做一套产品发布会的页面",
+      creativeKind: "slides",
+    });
+    expect(state.project.generationMode).toBe("freeform");
+    expect(state.project.creativeKind).toBe("slides");
+    expect(state.project.projectType).toBe("web_app");
+  });
+
   it("后台生成成功后写入文件、版本、消息并完成任务", async () => {
     const state = await createDraftProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网" });
     const final = await runProjectGeneration({

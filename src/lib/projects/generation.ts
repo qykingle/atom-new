@@ -1,5 +1,5 @@
 import { nanoid } from "nanoid";
-import type { BuildTask, Message, ProjectType, WorkspaceState } from "@/lib/types";
+import type { BuildTask, CreativeKind, Message, ProjectType, WorkspaceState } from "@/lib/types";
 import { getWorkspaceStore } from "@/lib/db";
 import { generateSite, type GeneratedSite } from "@/lib/ai/build-site";
 import { generateFreeformSite, type GeneratedFreeform } from "@/lib/ai/freeform";
@@ -65,11 +65,14 @@ export async function createDraftProject(input: {
   prompt: string;
   name?: string;
   projectType?: ProjectType;
+  creativeKind?: CreativeKind;
 }): Promise<WorkspaceState> {
   const resolved = await resolveProvider();
   const createdAt = now();
   const inferredType = input.projectType ?? inferProjectType(input.prompt);
-  const route = classifyGenerationRoute(input.prompt, inferredType);
+  const route = input.creativeKind
+    ? { mode: "freeform" as const, kind: input.creativeKind, reason: "用户选择了创作类型，采用自由生成" }
+    : classifyGenerationRoute(input.prompt, inferredType);
   const task = makeGenerationTask(input.prompt, resolved.name);
   const userMessage: Message = {
     id: `msg_${nanoid(12)}`,

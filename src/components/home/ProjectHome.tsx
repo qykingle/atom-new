@@ -21,7 +21,7 @@ import {
   Trash2,
   Video,
 } from "lucide-react";
-import type { ProjectSummary, ProjectType } from "@/lib/types";
+import type { CreativeKind, ProjectSummary, ProjectType } from "@/lib/types";
 import { projectDisplayLabel } from "@/lib/projects/content";
 import { ApiRequestError, apiRequest, formatRelativeTime } from "@/lib/client/api";
 import { Select } from "@/components/ui/select";
@@ -86,12 +86,23 @@ function pickRandomSuggestions(previous: string[] = [], count = 3): string[] {
   return [...SUGGESTION_POOL].sort(() => Math.random() - 0.5).slice(0, count);
 }
 
-const PROJECT_TYPE_OPTIONS: Array<{ value: ProjectType | "auto"; label: string }> = [
+type ProjectTypeChoice = ProjectType | "auto" | "slides" | "game" | "interactive";
+
+const PROJECT_TYPE_OPTIONS: Array<{ value: ProjectTypeChoice; label: string }> = [
   { value: "auto", label: "自动判断" },
   { value: "company_site", label: "企业官网" },
   { value: "landing_page", label: "活动落地页" },
   { value: "web_app", label: "工作台应用" },
+  { value: "slides", label: "网页幻灯片" },
+  { value: "game", label: "网页游戏" },
+  { value: "interactive", label: "互动工具" },
 ];
+
+const CREATIVE_TYPE_CHOICES: Record<"slides" | "game" | "interactive", CreativeKind> = {
+  slides: "slides",
+  game: "game",
+  interactive: "app",
+};
 
 export function ProjectHome() {
   const router = useRouter();
@@ -100,7 +111,7 @@ export function ProjectHome() {
   const [loading, setLoading] = useState(true);
   const [prompt, setPrompt] = useState("");
   const [name, setName] = useState("");
-  const [projectType, setProjectType] = useState<ProjectType | "auto">("auto");
+  const [projectType, setProjectType] = useState<ProjectTypeChoice>("auto");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -156,12 +167,20 @@ export function ProjectHome() {
     }
     setCreating(true);
     try {
+      const creativeKind =
+        projectType === "slides" || projectType === "game" || projectType === "interactive"
+          ? CREATIVE_TYPE_CHOICES[projectType]
+          : undefined;
       const data = await apiRequest<{ project: { id: string } }>("/api/projects", {
         method: "POST",
         body: {
           prompt: prompt.trim(),
           name: name.trim() || undefined,
-          projectType: projectType === "auto" ? undefined : projectType,
+          projectType:
+            projectType === "auto" || creativeKind
+              ? undefined
+              : (projectType as ProjectType),
+          creativeKind,
         },
       });
       router.push(`/projects/${data.project.id}`);
@@ -325,7 +344,7 @@ export function ProjectHome() {
                 <div className="flex flex-wrap items-center gap-2 border-t border-[#efede6] px-1 pt-2.5">
                   <Select
                     value={projectType}
-                    onValueChange={(value) => setProjectType(value as ProjectType | "auto")}
+                    onValueChange={(value) => setProjectType(value as ProjectTypeChoice)}
                     options={PROJECT_TYPE_OPTIONS}
                     ariaLabel="网站类型"
                     className="-ml-1 h-8 max-w-[140px] border-0 bg-transparent px-2 text-[12px] text-[#716b61] hover:bg-[#f7f4ee] data-[state=open]:bg-[#f7f4ee]"
