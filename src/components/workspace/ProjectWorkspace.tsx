@@ -27,7 +27,8 @@ interface Notice {
   text: string;
 }
 
-const DEFAULT_CHAT_WIDTH = 460;
+// 默认宽度保证快捷提示条能完整展示前三个建议。
+const DEFAULT_CHAT_WIDTH = 512;
 const MIN_CHAT_WIDTH = 340;
 const MAX_CHAT_WIDTH = 760;
 
