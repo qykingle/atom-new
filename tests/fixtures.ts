@@ -38,6 +38,7 @@ export function resetProviderEnv(): void {
   delete process.env.AI_GATEWAY_MODEL;
   delete process.env.VERCEL_OIDC_TOKEN;
   delete process.env.VERCEL_TOKEN;
+  process.env.ATOMS_FREE_MODELS = "off";
 }
 
 export function makeSiteSpec(overrides: Partial<SiteSpec> = {}): SiteSpec {

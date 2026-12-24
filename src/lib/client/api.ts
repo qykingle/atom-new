@@ -1,3 +1,9 @@
+import {
+  encodeSessionModelHeader,
+  readBrowserSessionModelSettings,
+  SESSION_MODEL_HEADER,
+} from "@/lib/ai/model-session";
+
 export class ApiRequestError extends Error {
   readonly status: number;
   readonly details?: unknown;
@@ -16,6 +22,7 @@ interface ApiOptions extends Omit<RequestInit, "body"> {
 
 export async function apiRequest<T>(url: string, options: ApiOptions = {}): Promise<T> {
   const { body, headers, ...init } = options;
+  const sessionSettings = url.startsWith("/") ? readBrowserSessionModelSettings() : null;
   let response: Response;
   try {
     response = await fetch(url, {
@@ -24,6 +31,7 @@ export async function apiRequest<T>(url: string, options: ApiOptions = {}): Prom
       cache: "no-store",
       headers: {
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(sessionSettings ? { [SESSION_MODEL_HEADER]: encodeSessionModelHeader(sessionSettings) } : {}),
         ...(headers ?? {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,

@@ -6,9 +6,10 @@ import {
 } from "@/lib/ai/model-settings";
 import { errorResponse, json, readJson } from "@/lib/http/api";
 import { modelSettingsSchema } from "@/lib/validation/schemas";
+import { getFreeModelStatus } from "@/lib/ai/free-models";
 
 async function settingsPayload() {
-  return { settings: await getModelSettingsView() };
+  return { settings: await getModelSettingsView(), freeModels: getFreeModelStatus() };
 }
 
 export async function GET() {
@@ -22,8 +23,8 @@ export async function GET() {
 export async function PUT(request: NextRequest) {
   try {
     const input = modelSettingsSchema.parse(await readJson(request));
-    const settings = await saveModelSettings(input);
-    return json({ settings });
+    await saveModelSettings(input);
+    return json(await settingsPayload());
   } catch (error) {
     return errorResponse(error);
   }
@@ -31,8 +32,8 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE() {
   try {
-    const settings = await clearStoredModelSettings();
-    return json({ settings });
+    await clearStoredModelSettings();
+    return json(await settingsPayload());
   } catch (error) {
     return errorResponse(error);
   }

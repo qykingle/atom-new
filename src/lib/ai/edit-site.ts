@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { FileChange, ProjectFile, ProviderName, SelectedElement } from "@/lib/types";
 import { runStaticChecks } from "@/lib/projects/runtime-check";
 import { normalizeProjectPath } from "@/lib/validation/paths";
-import { ModelRequestError, modelRequestMessage, resolveProvider } from "./provider";
+import { ModelNotConfiguredError, ModelRequestError, modelRequestMessage, resolveModelAttempts } from "./provider";
 
 const editResponseSchema = z.object({
   summary: z.array(z.string().max(100)).max(6),
@@ -54,7 +54,10 @@ export async function editSiteWithModel(args: {
   prompt: string;
   selectedElement?: SelectedElement | null;
 }): Promise<EditProposal> {
-  const resolved = await resolveProvider();
+  const candidates = await resolveModelAttempts();
+  if (candidates.length === 0) {
+    throw new ModelNotConfiguredError("当前没有可用的免费模型，请在模型设置中填写 API Key。");
+  }
   const fileContext = args.files
     .map((file) => `\n<file path="${file.path}">\n${file.content}\n</file>`)
     .join("\n")
@@ -63,12 +66,15 @@ export async function editSiteWithModel(args: {
     ? `\n用户在预览中选中的元素：${JSON.stringify(args.selectedElement)}。如果用户说“这里/这个按钮/这个区块”，优先修改该元素对应的内容或样式。`
     : "";
 
-  try {
-    const { output } = await generateText({
-      model: resolved.model,
+  let lastError: unknown = new Error("没有模型返回结果");
+  for (const candidate of candidates) {
+    try {
+      const { output } = await generateText({
+      model: candidate.model,
       system: EDIT_SYSTEM_PROMPT,
       prompt: `用户修改要求：${args.prompt}${selected}\n\n当前项目文件：${fileContext}`,
       temperature: 0.25,
+      ...(candidate.source === "free" ? { maxOutputTokens: 16_000 } : {}),
       output: Output.object({ schema: editResponseSchema }),
     });
     if (!output) throw new Error("模型返回了空结果");
@@ -80,7 +86,7 @@ export async function editSiteWithModel(args: {
     }));
     if (operations.length === 0) {
       return {
-        provider: resolved.name,
+        provider: candidate.name,
         operations,
         summary: output.summary,
         reply: output.reply || "模型没有返回文件修改，原项目保持不变。可以换一种更具体的说法再试。",
@@ -96,13 +102,16 @@ export async function editSiteWithModel(args: {
     for (const path of before.keys()) if (!after.has(path)) changed.push(path);
     if (changed.length === 0) throw new Error("模型没有产生任何文件变化");
     return {
-      provider: resolved.name,
+      provider: candidate.name,
       operations,
       summary: output.summary.length ? output.summary : ["根据要求修改项目文件"],
       reply: output.reply || "已完成本次修改，预览已更新。",
       suggestions: output.suggestions,
     };
-  } catch (error) {
-    throw new ModelRequestError(modelRequestMessage(error, "模型修改失败，原项目保持不变。请到设置检查模型配置后重试。"));
+    } catch (error) {
+      lastError = error;
+      console.warn(`[atoms] 修改请求的模型候选 ${candidate.label ?? candidate.modelId ?? candidate.name} 未成功，尝试下一个：${error instanceof Error ? error.message.slice(0, 120) : "未知错误"}`);
+    }
   }
+  throw new ModelRequestError(modelRequestMessage(lastError, "所有可用模型都未能完成修改，原项目保持不变。请稍后再试，或到模型设置填写自己的 API Key。"));
 }

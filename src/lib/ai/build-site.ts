@@ -4,7 +4,7 @@ import type { SiteSpec } from "@/lib/projects/content";
 import { THEMES } from "@/lib/projects/theme";
 import { renderSiteFiles } from "@/lib/projects/templates";
 import { runStaticChecks } from "@/lib/projects/runtime-check";
-import { ModelRequestError, modelRequestMessage, resolveProvider } from "./provider";
+import { ModelNotConfiguredError, ModelRequestError, modelRequestMessage, resolveModelAttempts } from "./provider";
 import { normalizeDraftProjectType, siteDraftSchema, type SiteDraft } from "./site-plan";
 
 const BUILD_SYSTEM_PROMPT = `你是一名资深中文品牌与网站策划。请根据用户需求输出结构化站点蓝图，供确定性渲染器生成真实可运行的 HTML/CSS/JS 项目。
@@ -72,43 +72,57 @@ function summarizeSchemaIssue(error: unknown): string {
 }
 
 export async function generateSite(args: { prompt: string; projectType?: ProjectType }): Promise<GeneratedSite> {
-  const resolved = await resolveProvider();
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const { output, reasoningText } = await generateText({
-        model: resolved.model,
-        system: BUILD_SYSTEM_PROMPT,
-        prompt: `用户需求：${args.prompt}\n指定项目类型：${args.projectType ?? "根据需求判断"}\n当前年份：2026`,
-        temperature: 0.65,
-        output: Output.object({ schema: siteDraftSchema }),
-      });
-      if (!output) throw new Error("模型返回了空结果");
-      const spec = draftToSpec(args.prompt, output, args.projectType);
-      const files = renderSiteFiles(spec);
-      const check = runStaticChecks(files);
-      if (!check.ok) throw new Error(`生成结果未通过静态检查：${check.errors.join("；")}`);
-      const reasoning = cleanReasoning(resolved.getReasoningText?.() ?? reasoningText);
-      const suggestions = output.suggestions.slice(0, 4);
-      return {
-        spec,
-        files,
-        provider: resolved.name,
-        projectName: output.name,
-        summary: output.summary.slice(0, 5),
-        assistantMessage: output.assistantMessage || `已完成「${output.brand}」首版网站，并生成真实可运行的项目文件。`,
-        suggestions: suggestions.length ? suggestions : ["优化首屏文案", "调整页面配色", "增加常见问题区块"],
-        reasoning,
-      };
-    } catch (error) {
-      if (attempt === 0 && NoObjectGeneratedError.isInstance(error)) {
-        console.warn(`[atoms] 站点蓝图结构校验失败，自动重试一次：${summarizeSchemaIssue(error)}`);
-        continue;
+  const candidates = await resolveModelAttempts();
+  if (candidates.length === 0) {
+    throw new ModelNotConfiguredError("当前没有可用的免费模型，请在模型设置中填写 API Key。");
+  }
+
+  let lastError: unknown = new Error("没有模型返回结果");
+  let lastReasoning: string | undefined;
+  for (const candidate of candidates) {
+    const maxAttempts = candidate.source === "free" ? 1 : 2;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const { output, reasoningText } = await generateText({
+          model: candidate.model,
+          system: BUILD_SYSTEM_PROMPT,
+          prompt: `用户需求：${args.prompt}\n指定项目类型：${args.projectType ?? "根据需求判断"}\n当前年份：2026`,
+          temperature: candidate.source === "free" ? 0.35 : 0.65,
+          ...(candidate.source === "free" ? { maxOutputTokens: 12_000 } : {}),
+          output: Output.object({ schema: siteDraftSchema }),
+        });
+        if (!output) throw new Error("模型返回了空结果");
+        const spec = draftToSpec(args.prompt, output, args.projectType);
+        const files = renderSiteFiles(spec);
+        const check = runStaticChecks(files);
+        if (!check.ok) throw new Error(`生成结果未通过静态检查：${check.errors.join("；")}`);
+        const reasoning = cleanReasoning(candidate.getReasoningText?.() ?? reasoningText);
+        const suggestions = output.suggestions.slice(0, 4);
+        return {
+          spec,
+          files,
+          provider: candidate.name,
+          projectName: output.name,
+          summary: output.summary.slice(0, 5),
+          assistantMessage: output.assistantMessage || `已完成「${output.brand}」首版网站，并生成真实可运行的项目文件。`,
+          suggestions: suggestions.length ? suggestions : ["优化首屏文案", "调整页面配色", "增加常见问题区块"],
+          reasoning,
+        };
+      } catch (error) {
+        lastError = error;
+        lastReasoning = candidate.getReasoningText?.() ?? lastReasoning;
+        if (NoObjectGeneratedError.isInstance(error) && attempt + 1 < maxAttempts) {
+          console.warn(`[atoms] 站点蓝图结构校验失败，自动重试一次：${summarizeSchemaIssue(error)}`);
+          continue;
+        }
+        console.warn(`[atoms] 模型候选 ${candidate.label ?? candidate.modelId ?? candidate.name} 未成功，尝试下一个：${error instanceof Error ? error.message.slice(0, 120) : "未知错误"}`);
+        break;
       }
-      const message = NoObjectGeneratedError.isInstance(error)
-        ? `模型返回的站点结构不符合模板要求（${summarizeSchemaIssue(error)}），本次没有写入文件，请再试一次。`
-        : modelRequestMessage(error, "模型生成网站失败。请到设置检查模型配置后重试。");
-      throw new ModelRequestError(message, { reasoning: cleanReasoning(resolved.getReasoningText?.() ?? undefined) ?? undefined });
     }
   }
-  throw new ModelRequestError("模型生成网站失败。请再试一次。");
+
+  const message = NoObjectGeneratedError.isInstance(lastError)
+    ? `所有可用模型返回的站点结构都不符合模板要求（${summarizeSchemaIssue(lastError)}），本次没有写入文件。请再试一次，或到模型设置填写自己的 API Key。`
+    : modelRequestMessage(lastError, "所有可用模型都没能生成网站。请稍后再试，或到模型设置填写自己的 API Key。");
+  throw new ModelRequestError(message, { reasoning: cleanReasoning(lastReasoning) ?? undefined });
 }

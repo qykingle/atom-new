@@ -16,6 +16,7 @@ import { editSiteWithModel } from "@/lib/ai/edit-site";
 import { generateSite } from "@/lib/ai/build-site";
 import { siteDraftSchema } from "@/lib/ai/site-plan";
 import { MODEL_SUGGESTIONS } from "@/lib/ai/model-catalog";
+import { getFreeModelStatus } from "@/lib/ai/free-models";
 import { ModelNotConfiguredError, ModelRequestError, providerStatus, resolveProvider } from "@/lib/ai/provider";
 import { clearStoredModelSettings, getModelSettingsView, saveModelSettings } from "@/lib/ai/model-settings";
 
@@ -119,6 +120,36 @@ describe("模型候选列表", () => {
 });
 
 describe("网站生成", () => {
+  it("默认优先使用无需 API Key 的匿名免费模型", async () => {
+    process.env.ATOMS_FREE_MODELS = "on";
+    const status = await providerStatus();
+    expect(status.configured).toBe(true);
+    expect(status.source).toBe("free");
+    expect(status.label).toBe("免费模型");
+    expect(status.model).toBe("kilo-auto/free");
+    expect(getFreeModelStatus().enabled).toBe(true);
+
+    generateTextMock.mockResolvedValue({ output: makeSiteDraft() });
+    const result = await generateSite({ prompt: "为杭州一家精品咖啡品牌做官网" });
+    expect(generateTextMock).toHaveBeenCalledTimes(1);
+    expect(result.provider).toBe("openai");
+  });
+
+  it("免费模型全部失败后回退到环境变量里的自定义模型", async () => {
+    process.env.ATOMS_FREE_MODELS = "on";
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    for (let index = 0; index < 4; index += 1) {
+      generateTextMock.mockRejectedValueOnce(new Error("free unavailable"));
+    }
+    generateTextMock.mockResolvedValueOnce({ output: makeSiteDraft() });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const result = await generateSite({ prompt: "为杭州一家精品咖啡品牌做官网" });
+    expect(generateTextMock).toHaveBeenCalledTimes(5);
+    expect(result.files.length).toBeGreaterThan(0);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it("模型返回结构化蓝图后渲染出通过静态检查的多文件项目", async () => {
     process.env.OPENAI_API_KEY = "test-openai-key";
     generateTextMock.mockResolvedValue({ output: makeSiteDraft(), reasoningText: "先确认品牌定位，再规划页面结构。" });

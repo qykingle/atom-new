@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { headers } from "next/headers";
 import type { ProviderName } from "@/lib/types";
+import { decodeSessionModelHeader, SESSION_MODEL_HEADER, type SessionModelSettings } from "./model-session";
 
 export const DEFAULT_MODELS: Record<ProviderName, string> = {
   openai: "gpt-4.1-mini",
@@ -21,7 +23,7 @@ export interface EffectiveModelSettings {
   model: string;
   baseUrl: string;
   apiKey: string;
-  source: "settings" | "env";
+  source: "settings" | "env" | "session";
   updatedAt: string | null;
 }
 
@@ -31,7 +33,7 @@ export interface ModelSettingsView {
   model: string;
   baseUrl: string;
   apiKeyConfigured: boolean;
-  source: "settings" | "env" | "none";
+  source: "settings" | "env" | "session" | "free" | "none";
   updatedAt: string | null;
   hasSavedSettings: boolean;
 }
@@ -119,6 +121,11 @@ export async function clearStoredModelSettings(): Promise<ModelSettingsView> {
 }
 
 export async function getEffectiveModelSettings(): Promise<EffectiveModelSettings | null> {
+  const session = await readRequestSessionModelSettings();
+  if (session) {
+    return { ...session, source: "session" };
+  }
+
   const stored = await readStoredModelSettings();
   if (stored) {
     return { ...stored, source: "settings" };
@@ -148,6 +155,16 @@ export async function getEffectiveModelSettings(): Promise<EffectiveModelSetting
   }
 
   return null;
+}
+
+async function readRequestSessionModelSettings(): Promise<SessionModelSettings | null> {
+  try {
+    const requestHeaders = await headers();
+    return decodeSessionModelHeader(requestHeaders.get(SESSION_MODEL_HEADER));
+  } catch {
+    // 单元测试或非请求上下文中没有 request headers，继续使用服务端配置。
+    return null;
+  }
 }
 
 export async function getModelSettingsView(): Promise<ModelSettingsView> {

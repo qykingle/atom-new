@@ -1,9 +1,9 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import { createGateway, type LanguageModel } from "ai";
 import type { ProviderName } from "@/lib/types";
+import { FREE_MODEL_CANDIDATES, isFreeModelEnabled, type FreeModelTransport } from "./free-models";
 import {
   getEffectiveModelSettings,
-  getModelSettingsView,
   type EffectiveModelSettings,
   type ModelSettingsView,
 } from "./model-settings";
@@ -13,6 +13,9 @@ export interface ResolvedProvider {
   model: LanguageModel;
   /** 从本次 OpenAI 兼容响应的 reasoning_content / reasoning_text 中收集到的文本。 */
   getReasoningText?: () => string | undefined;
+  source?: "free" | "session" | "settings" | "env";
+  label?: string;
+  modelId?: string;
 }
 
 export class ModelNotConfiguredError extends Error {
@@ -63,15 +66,53 @@ function extractReasoningText(payload: unknown): string {
       if (typeof message?.reasoning_content === "string" && message.reasoning_content.trim()) {
         parts.push(message.reasoning_content);
       }
+      if (typeof message?.reasoning === "string" && message.reasoning.trim()) {
+        parts.push(message.reasoning);
+      }
+      if (Array.isArray(message?.reasoning_details)) {
+        for (const rawDetail of message.reasoning_details) {
+          const detail = asRecord(rawDetail);
+          if (detail && typeof detail.text === "string" && detail.text.trim()) parts.push(detail.text);
+        }
+      }
     }
   }
 
   return Array.from(new Set(parts.map((part) => part.trim()).filter(Boolean))).join("\n\n");
 }
 
-function createReasoningCaptureFetch(capture: (text: string) => void): typeof fetch {
+function createReasoningCaptureFetch(
+  capture: (text: string) => void,
+  transport?: FreeModelTransport,
+): typeof fetch {
   return async (input, init) => {
-    const response = await fetch(input, init);
+    let requestInput: RequestInfo | URL = input;
+    let requestInit = init;
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+
+    if (transport === "pollinations-classic" && url.includes("/chat/completions")) {
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      headers.delete("authorization");
+      requestInput = "https://text.pollinations.ai/openai";
+      requestInit = {
+        ...init,
+        method: init?.method ?? (input instanceof Request ? input.method : "POST"),
+        headers,
+        body: input instanceof Request ? await input.clone().text() : init?.body,
+        signal: input instanceof Request ? input.signal : init?.signal,
+      };
+    } else if (transport === "ovh-anonymous") {
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      headers.delete("authorization");
+      if (input instanceof Request) {
+        requestInput = new Request(input, { headers });
+        requestInit = undefined;
+      } else {
+        requestInit = { ...init, headers };
+      }
+    }
+
+    const response = await fetch(requestInput, requestInit);
     try {
       const contentType = response.headers.get("content-type") ?? "";
       if (contentType.includes("json")) {
@@ -82,6 +123,29 @@ function createReasoningCaptureFetch(capture: (text: string) => void): typeof fe
       // 响应体解析失败时不影响模型请求本身。
     }
     return response;
+  };
+}
+
+function buildFreeAttempt(candidate: (typeof FREE_MODEL_CANDIDATES)[number]): ResolvedProvider {
+  let capturedReasoning: string | undefined;
+  const captureFetch = createReasoningCaptureFetch(
+    (text) => {
+      capturedReasoning = text;
+    },
+    candidate.transport,
+  );
+  const provider = createOpenAI({
+    apiKey: "anonymous",
+    baseURL: candidate.baseUrl,
+    fetch: captureFetch,
+  });
+  return {
+    name: "openai",
+    model: provider.chat(candidate.modelId) as unknown as LanguageModel,
+    getReasoningText: () => capturedReasoning,
+    source: "free",
+    label: candidate.label,
+    modelId: candidate.modelId,
   };
 }
 
@@ -98,9 +162,7 @@ function buildModel(settings: EffectiveModelSettings, captureFetch?: typeof fetc
   return provider(settings.model) as unknown as LanguageModel;
 }
 
-export async function resolveProvider(): Promise<ResolvedProvider> {
-  const settings = await getEffectiveModelSettings();
-  if (!settings) throw new ModelNotConfiguredError();
+function buildSettingsAttempt(settings: EffectiveModelSettings): ResolvedProvider {
   let capturedReasoning: string | undefined;
   const captureFetch =
     settings.provider === "openai"
@@ -112,7 +174,30 @@ export async function resolveProvider(): Promise<ResolvedProvider> {
     name: settings.provider,
     model: buildModel(settings, captureFetch),
     getReasoningText: () => capturedReasoning,
+    source: settings.source,
+    label: providerLabel(settings.provider),
+    modelId: settings.model,
   };
+}
+
+/**
+ * 默认顺序：匿名免费模型 → 当前浏览器会话的临时 Key → 服务端配置 / 环境变量。
+ * 调用方应逐个尝试，直到有模型返回合法结果。
+ */
+export async function resolveModelAttempts(): Promise<ResolvedProvider[]> {
+  const attempts: ResolvedProvider[] = [];
+  if (isFreeModelEnabled()) {
+    for (const candidate of FREE_MODEL_CANDIDATES) attempts.push(buildFreeAttempt(candidate));
+  }
+  const settings = await getEffectiveModelSettings();
+  if (settings) attempts.push(buildSettingsAttempt(settings));
+  return attempts;
+}
+
+export async function resolveProvider(): Promise<ResolvedProvider> {
+  const attempts = await resolveModelAttempts();
+  if (attempts.length === 0) throw new ModelNotConfiguredError();
+  return attempts[0];
 }
 
 function providerLabel(provider: ProviderName): string {
@@ -129,8 +214,9 @@ export interface ProviderStatus {
 }
 
 export async function providerStatus(): Promise<ProviderStatus> {
-  const view = await getModelSettingsView();
-  if (!view.configured || !view.provider) {
+  const attempts = await resolveModelAttempts();
+  const first = attempts[0];
+  if (!first) {
     return {
       configured: false,
       mode: "none",
@@ -140,13 +226,23 @@ export async function providerStatus(): Promise<ProviderStatus> {
       source: "none",
     };
   }
+  if (first.source === "free") {
+    return {
+      configured: true,
+      mode: first.name,
+      label: "免费模型",
+      note: `优先使用${first.label ?? "免费通道"}：${first.modelId ?? ""}；失败后自动回退`,
+      model: first.modelId ?? null,
+      source: "free",
+    };
+  }
   return {
     configured: true,
-    mode: view.provider,
-    label: providerLabel(view.provider),
-    note: `当前模型：${view.model}`,
-    model: view.model,
-    source: view.source,
+    mode: first.name,
+    label: providerLabel(first.name),
+    note: `当前模型：${first.modelId ?? ""}`,
+    model: first.modelId ?? null,
+    source: first.source ?? "settings",
   };
 }
 
