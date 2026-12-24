@@ -455,7 +455,7 @@ function reasoningLines(text: string): string[] {
       expanded.push(line);
     }
   }
-  return expanded.slice(0, 40);
+  return expanded;
 }
 
 function hasTaskReasoning(task: BuildTask): boolean {

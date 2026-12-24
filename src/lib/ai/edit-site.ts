@@ -129,14 +129,22 @@ async function requestEditOutput(
 
   // 流式路径：SDK 能读到的 reasoning-delta 与原始 SSE 里的 reasoning 都接进来。
   const rawReasoningOffset = candidate.getReasoningText?.()?.length ?? 0;
+  let rawReasoningLength = rawReasoningOffset;
   let sdkReasoning = "";
   let lastSent = "";
   let codeChars = 0;
   let lastReportedCode = -1;
   let progressChain: Promise<void> = Promise.resolve();
   const flush = () => {
-    const rawReasoning = candidate.getReasoningText?.()?.slice(rawReasoningOffset) ?? "";
-    const text = (sdkReasoning || rawReasoning).trim().slice(0, 12_000);
+    const rawFull = candidate.getReasoningText?.() ?? "";
+    if (rawFull.length > rawReasoningLength) {
+      // DeepSeek 等兼容接口的 reasoning_content 可能不会进入 AI SDK 的 fullStream，
+      // 只被原始 SSE 捕获到；这里也要刷新空闲计时，否则持续思考 60 秒也会被误杀。
+      rawReasoningLength = rawFull.length;
+      touch();
+    }
+    const rawReasoning = rawFull.slice(rawReasoningOffset);
+    const text = (sdkReasoning || rawReasoning).trim().slice(0, 40_000);
     if (!text || text === lastSent) return;
     lastSent = text;
     progressChain = progressChain.then(() => onReasoning(text)).catch(() => {});
@@ -150,11 +158,18 @@ async function requestEditOutput(
   // 流式响应时按“多少秒没有新片段”判断超时，避免模型思考/生成超过 60 秒就被误杀；
   // 仍保留整个任务的 150 秒总预算。
   const controller = new AbortController();
-  const hardTimer = setTimeout(() => controller.abort(), Math.max(0, remaining));
+  let abortCause: "idle" | "total" | null = null;
+  const hardTimer = setTimeout(() => {
+    abortCause = "total";
+    controller.abort();
+  }, Math.max(0, remaining));
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   const touch = () => {
     if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => controller.abort(), MODEL_REQUEST_TIMEOUT_MS);
+    idleTimer = setTimeout(() => {
+      abortCause = "idle";
+      controller.abort();
+    }, MODEL_REQUEST_TIMEOUT_MS);
   };
   touch();
   try {
@@ -170,6 +185,12 @@ async function requestEditOutput(
     await progressChain;
     if (!output) throw new Error("模型返回了空结果");
     return output;
+  } catch (error) {
+    if (abortCause === "idle") {
+      throw new Error(`模型连续 ${Math.round(MODEL_REQUEST_TIMEOUT_MS / 1000)} 秒没有返回新内容，本次请求已超时。`);
+    }
+    if (abortCause === "total") throw new Error("本次生成已超过时间预算。");
+    throw error;
   } finally {
     clearInterval(timer);
     clearTimeout(hardTimer);
