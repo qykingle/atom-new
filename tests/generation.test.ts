@@ -220,6 +220,45 @@ describe("异步项目生成", () => {
     expect(final.project.creativeKind).toBe("app");
   });
 
+  it("自由网站生成失败时，原本可走模板的活动页自动用活动页模板保底", async () => {
+    analyzeRequirementsMock.mockResolvedValueOnce({
+      problem: "独立书店要做一场读书会，需要活动流程、嘉宾和报名入口",
+      requirements: ["展示活动流程", "展示分享嘉宾", "提供报名表单"],
+      recommendedMode: "freeform",
+      projectType: "web_app",
+      creativeKind: "website",
+      designNotes: "",
+    });
+    generateFreeformMock.mockRejectedValueOnce(
+      new ModelRequestError("No object generated: could not parse the response."),
+    );
+    const prompt = "给独立书店做读书会活动页，包含活动流程、嘉宾和报名";
+    const state = await createDraftProject({ ownerId: OWNER, prompt });
+    expect(state.project.generationMode).toBe("template");
+
+    const fallbackSite = generatedSite("山屿咖啡");
+    fallbackSite.spec = { ...fallbackSite.spec, projectType: "landing_page" };
+    fallbackSite.files = renderSiteFiles(fallbackSite.spec);
+    generateSiteMock.mockResolvedValueOnce(fallbackSite);
+
+    const final = await runProjectGeneration({
+      projectId: state.project.id,
+      ownerId: OWNER,
+      taskId: state.tasks[0].id,
+      prompt,
+    });
+
+    expect(generateFreeformMock).toHaveBeenCalledTimes(1);
+    expect(generateSiteMock).toHaveBeenCalledTimes(1);
+    expect(generateSiteMock.mock.calls[0][0]).toMatchObject({ projectType: "landing_page" });
+    expect(final.project.status).toBe("ready");
+    expect(final.project.generationMode).toBe("template");
+    expect(final.project.projectType).toBe("landing_page");
+    expect(final.tasks[0].status).toBe("completed");
+    expect(final.tasks[0].steps.every((step) => step.status === "completed")).toBe(true);
+    expect(final.tasks[0].resultSummary?.[0]).toContain("活动页模板保底");
+  });
+
   it("用户停止后后台不再调用模型，也不会写入文件", async () => {
     const state = await createDraftProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网" });
     const cancelled = await cancelBuildTask(state.project.id, OWNER, state.tasks[0].id);

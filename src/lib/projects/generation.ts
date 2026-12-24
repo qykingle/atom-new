@@ -1,7 +1,7 @@
 import { nanoid } from "nanoid";
 import type { BuildTask, CreativeKind, GenerationMode, Message, ProjectType, WorkspaceState } from "@/lib/types";
 import { getWorkspaceStore } from "@/lib/db";
-import { generateSite, type GeneratedSite } from "@/lib/ai/build-site";
+import { generateSite, type GeneratedSite, type GenerationProgress } from "@/lib/ai/build-site";
 import { generateFreeformSite, type GeneratedFreeform } from "@/lib/ai/freeform";
 import { ModelRequestError, resolveProvider } from "@/lib/ai/provider";
 import { analyzeGenerationRequirements } from "@/lib/ai/requirement-analysis";
@@ -334,63 +334,102 @@ export async function runProjectGeneration(input: {
 
     let generated: GeneratedSite | null = null;
     let generatedFreeform: GeneratedFreeform | null = null;
+    let fallbackNotice: string | null = null;
+
+    const onTemplateProgress = async (progress: GenerationProgress) => {
+      await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
+        if (!isInProgress(task)) return task;
+        return {
+          ...task,
+          ...(progress.reasoning !== undefined ? { reasoning: progress.reasoning } : {}),
+          steps: progress.detail
+            ? task.steps.map((step, index) =>
+                index === 1 && step.status === "running" ? { ...step, detail: progress.detail ?? undefined } : step,
+              )
+            : task.steps,
+        };
+      });
+    };
+
     if (generationMode === "freeform") {
-      generatedFreeform = await generateFreeformSite({
-        prompt: generationPrompt,
-        name: state.project.name,
-        kind: creativeKind,
-        onProgress: async (message, phase) => {
-          await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
-            if (!isInProgress(task)) return task;
-            const runningIndex = task.steps.findIndex((step) => step.status === "running");
-            const targetIndex = phase === "write" ? 2 : phase === "verify" ? 3 : 1;
-            if (targetIndex > runningIndex) return advanceTaskStep(task, targetIndex, message);
-            return {
-              ...task,
-              steps: task.steps.map((step, index) =>
-                index === runningIndex ? { ...step, detail: message } : step,
-              ),
-            };
-          });
-        },
-        onReasoning: async (update) => {
-          await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
-            if (!isInProgress(task)) return task;
-            if (update.startNew) {
-              const history = [...(task.reasoningHistory ?? [])];
-              if (task.reasoning?.trim()) {
-                history.push({ label: task.reasoningLabel ?? "上一轮思考", text: task.reasoning.trim() });
-              }
+      try {
+        generatedFreeform = await generateFreeformSite({
+          prompt: generationPrompt,
+          name: state.project.name,
+          kind: creativeKind,
+          onProgress: async (message, phase) => {
+            await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
+              if (!isInProgress(task)) return task;
+              const runningIndex = task.steps.findIndex((step) => step.status === "running");
+              const targetIndex = phase === "write" ? 2 : phase === "verify" ? 3 : 1;
+              if (targetIndex > runningIndex) return advanceTaskStep(task, targetIndex, message);
               return {
                 ...task,
-                reasoning: null,
-                reasoningLabel: update.label,
-                reasoningHistory: history.slice(-6),
+                steps: task.steps.map((step, index) =>
+                  index === runningIndex ? { ...step, detail: message } : step,
+                ),
               };
-            }
-            return { ...task, reasoning: update.text };
-          });
-        },
-      });
+            });
+          },
+          onReasoning: async (update) => {
+            await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
+              if (!isInProgress(task)) return task;
+              if (update.startNew) {
+                const history = [...(task.reasoningHistory ?? [])];
+                if (task.reasoning?.trim()) {
+                  history.push({ label: task.reasoningLabel ?? "上一轮思考", text: task.reasoning.trim() });
+                }
+                return {
+                  ...task,
+                  reasoning: null,
+                  reasoningLabel: update.label,
+                  reasoningHistory: history.slice(-6),
+                };
+              }
+              return { ...task, reasoning: update.text };
+            });
+          },
+        });
+      } catch (freeformError) {
+        // 只有原本就能安全用模板的需求（如活动页/官网）才兜底；
+        // 游戏、幻灯片、工具等返回错误，避免生成一个不符合需求的模板。
+        if (fallbackRoute.mode !== "template" || creativeKind !== "website") throw freeformError;
+
+        state = await loadWorkspace(input.projectId, input.ownerId);
+        const currentTask = state.tasks.find((task) => task.id === input.taskId);
+        if (!currentTask || !isInProgress(currentTask)) return state;
+
+        const detail = freeformError instanceof Error ? freeformError.message : "未知错误";
+        console.warn(`[atoms] 自由生成失败，改用原定模板保底：${detail.slice(0, 200)}`);
+        fallbackNotice = "自由生成未成功，已自动改用活动页模板保底生成";
+        generationMode = "template";
+        creativeKind = "website";
+        targetProjectType = inferProjectType(input.prompt);
+        state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) =>
+          isInProgress(task)
+            ? advanceTaskStep(task, 1, "自由生成未成功，改用活动页模板保底生成…")
+            : task,
+        );
+        generated = await generateSite({
+          prompt: generationPrompt,
+          projectType: targetProjectType,
+          onProgress: onTemplateProgress,
+        });
+      }
     } else {
       generated = await generateSite({
         prompt: generationPrompt,
         projectType: targetProjectType,
-        onProgress: async (progress) => {
-          await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
-            if (!isInProgress(task)) return task;
-            return {
-              ...task,
-              ...(progress.reasoning !== undefined ? { reasoning: progress.reasoning } : {}),
-              steps: progress.detail
-                ? task.steps.map((step, index) =>
-                    index === 1 && step.status === "running" ? { ...step, detail: progress.detail ?? undefined } : step,
-                  )
-                : task.steps,
-            };
-          });
-        },
+        onProgress: onTemplateProgress,
       });
+    }
+
+    if (fallbackNotice && generated) {
+      generated = {
+        ...generated,
+        summary: [fallbackNotice, ...generated.summary].slice(0, 6),
+        assistantMessage: `自由生成没有成功，已自动改用活动页模板保底完成。\n\n${generated.assistantMessage ?? ""}`.trim(),
+      };
     }
     state = await loadWorkspace(input.projectId, input.ownerId);
     const afterGeneration = state.tasks.find((task) => task.id === input.taskId);
