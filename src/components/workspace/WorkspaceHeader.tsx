@@ -35,6 +35,8 @@ const MODES: Array<{ id: WorkspaceMode; label: string; icon: typeof Eye }> = [
 interface WorkspaceHeaderProps {
   project: Project;
   mode: WorkspaceMode;
+  /** 是否已有可运行、可预览的版本；没有时禁用预览/导出/发布相关操作。 */
+  previewReady: boolean;
   saveState: SaveState;
   onModeChange: (mode: WorkspaceMode) => void;
   onRename: (name: string) => Promise<void>;
@@ -44,6 +46,7 @@ interface WorkspaceHeaderProps {
 export function WorkspaceHeader({
   project,
   mode,
+  previewReady,
   saveState,
   onModeChange,
   onRename,
@@ -148,30 +151,57 @@ export function WorkspaceHeader({
           <button
             type="button"
             onClick={onRefreshPreview}
-            className="hidden h-8 items-center gap-1.5 rounded-lg border border-[#ddd4c7] bg-white px-2.5 text-xs font-medium text-[#625a50] transition hover:border-[#cbb69f] hover:text-[#804820] md:inline-flex"
+            disabled={!previewReady}
+            title={previewReady ? "刷新预览" : "生成出页面后才能刷新预览"}
+            className="hidden h-8 items-center gap-1.5 rounded-lg border border-[#ddd4c7] bg-white px-2.5 text-xs font-medium text-[#625a50] transition hover:border-[#cbb69f] hover:text-[#804820] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:border-[#ddd4c7] disabled:hover:text-[#625a50] md:inline-flex"
           >
             <ExternalLink className="h-3.5 w-3.5" />
             刷新预览
           </button>
-          <a
-            href={`/api/projects/${project.id}/download`}
-            download
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#ddd4c7] bg-white px-2.5 text-xs font-medium text-[#625a50] transition hover:border-[#cbb69f] hover:text-[#804820]"
-            aria-label="导出项目 ZIP"
-            title="导出可运行项目 ZIP（不含 node_modules）"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">导出 ZIP</span>
-          </a>
-          <a
-            href={`/api/projects/${project.id}/preview`}
-            target="_blank"
-            rel="noreferrer"
-            className="hidden h-8 items-center gap-1.5 rounded-lg border border-[#ddd4c7] bg-white px-2.5 text-xs font-medium text-[#625a50] transition hover:border-[#cbb69f] hover:text-[#804820] lg:inline-flex"
-          >
-            <Eye className="h-3.5 w-3.5" />
-            新窗口
-          </a>
+          {previewReady ? (
+            <a
+              href={`/api/projects/${project.id}/download`}
+              download
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#ddd4c7] bg-white px-2.5 text-xs font-medium text-[#625a50] transition hover:border-[#cbb69f] hover:text-[#804820]"
+              aria-label="导出项目 ZIP"
+              title="导出可运行项目 ZIP（不含 node_modules）"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">导出 ZIP</span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="inline-flex h-8 cursor-not-allowed items-center gap-1.5 rounded-lg border border-[#ddd4c7] bg-white px-2.5 text-xs font-medium text-[#625a50] opacity-45"
+              aria-label="导出项目 ZIP"
+              title="生成出页面后才能导出"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">导出 ZIP</span>
+            </button>
+          )}
+          {previewReady ? (
+            <a
+              href={`/api/projects/${project.id}/preview`}
+              target="_blank"
+              rel="noreferrer"
+              className="hidden h-8 items-center gap-1.5 rounded-lg border border-[#ddd4c7] bg-white px-2.5 text-xs font-medium text-[#625a50] transition hover:border-[#cbb69f] hover:text-[#804820] lg:inline-flex"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              新窗口
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="hidden h-8 cursor-not-allowed items-center gap-1.5 rounded-lg border border-[#ddd4c7] bg-white px-2.5 text-xs font-medium text-[#625a50] opacity-45 lg:inline-flex"
+              title="生成出页面后才能在新窗口打开"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              新窗口
+            </button>
+          )}
           <Link
             href="/settings"
             className="hidden h-8 w-8 items-center justify-center rounded-lg border border-[#ddd4c7] bg-white text-[#625a50] transition hover:border-[#cbb69f] hover:text-[#804820] sm:inline-flex"
@@ -183,7 +213,9 @@ export function WorkspaceHeader({
           <button
             type="button"
             onClick={() => onModeChange("publish")}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#8e502a] px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#753f20]"
+            disabled={!previewReady}
+            title={previewReady ? "发布项目" : "生成出页面后才能发布"}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#8e502a] px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#753f20] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-[#8e502a]"
           >
             <Rocket className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">发布</span>
@@ -194,16 +226,19 @@ export function WorkspaceHeader({
       <nav className="atoms-scrollbar flex h-10 items-center gap-1 overflow-x-auto border-t border-[#ece4d8] px-3 sm:px-4" aria-label="工作区模式">
         {MODES.map((item) => {
           const active = mode === item.id;
+          const disabled = item.id === "publish" && !previewReady;
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => onModeChange(item.id)}
+              disabled={disabled}
+              title={disabled ? "生成出页面后才能发布" : undefined}
               className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition ${
                 active
                   ? "bg-[#2a251f] text-[#fffaf2] shadow-sm"
                   : "text-[#756c61] hover:bg-[#f1ebe2] hover:text-[#332c25]"
-              }`}
+              } disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[#756c61]`}
             >
               <item.icon className="h-3.5 w-3.5" />
               {item.label}

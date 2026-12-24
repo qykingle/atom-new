@@ -316,12 +316,14 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   }
 
   const { project } = state;
+  const previewReady = state.versions.length > 0 && Boolean(project.currentVersionId);
 
   return (
     <div className="flex min-h-dvh flex-col overflow-x-hidden bg-[#f7f4ee] text-[#211d17] lg:h-dvh lg:overflow-hidden">
       <WorkspaceHeader
         project={project}
         mode={mode}
+        previewReady={previewReady}
         saveState={saveState}
         onModeChange={setMode}
         onRename={handleRename}

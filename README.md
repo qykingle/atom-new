@@ -21,7 +21,7 @@ Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想�
 - **模型设置**：不再接入匿名免费模型。在 `/settings` 填写自己的 API Key、模型名称和可选接口地址（或由服务端环境变量统一配置）后才能生成。自己填写的 Key 只放在当前标签页的 `sessionStorage`，关闭页面自动清除；接口不返回 Key 内容。
 - **Console**：静态检查、渲染烟雾检查结果、预览页运行时错误与 console.error 回传，并可从错误发起 AI 修复指令。
 - **版本**：每次有效 AI 修改或手动保存自动留档，支持查看 Diff、恢复任意可运行版本；回滚前会先备份当前内容。
-- **导出**：一键下载项目源码 ZIP，保留 `package.json`、`index.html`、`src/` 等完整源文件并排除 `node_modules`；解压后执行 `npm install` 与 `npm run dev` 即可运行。
+- **导出**：一键下载项目源码 ZIP，保留 `package.json`、`index.html`、`src/` 等完整源文件并排除 `node_modules`；解压后执行 `npm install` 与 `npm run dev` 即可运行。 还没有任何可预览版本时，刷新预览、导出 ZIP、新窗口和发布入口会自动禁用。
 - **Vercel 发布**：顶部状态区展示存储、模型和发布配置；配置服务端 `VERCEL_TOKEN` 后可触发部署并轮询状态，未配置时返回明确的配置错误。
 - **最近项目**：首页展示当前浏览器访客的最近项目，支持创建与删除；服务端用 HttpOnly Cookie 做访客级数据隔离。
 
@@ -160,7 +160,7 @@ npm test
 npm run build
 ```
 
-最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 10 个文件 102 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
+最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 11 个文件 105 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
 
 ## 安全边界
 

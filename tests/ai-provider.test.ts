@@ -375,6 +375,34 @@ describe("自由生成", () => {
     expect(thoughts.join("")).toContain("先分析需求，再规划贪吃蛇页面");
   });
 
+  it("思考文本不再截断在 40000 字", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    const output = {
+      summary: ["生成贪吃蛇游戏页面"],
+      reply: "已生成。",
+      suggestions: [],
+      operations: [{
+        path: "src/App.tsx",
+        type: "write" as const,
+        content: "export default function App() { return <main><h1>贪吃蛇</h1></main>; }",
+        reason: "创建页面",
+      }],
+    };
+    const longThought = "想".repeat(45_000);
+    const fullStream = (async function* () {
+      yield { type: "reasoning-delta" as const, text: longThought };
+    })();
+    streamTextMock.mockReturnValue({ fullStream, output: Promise.resolve(output) });
+    const thoughts: string[] = [];
+    await generateFreeformSite({
+      prompt: "做一个贪吃蛇网页游戏",
+      name: "贪吃蛇",
+      kind: "game",
+      onReasoning: (update) => { thoughts.push(update.text); },
+    });
+    expect(thoughts.at(-1)?.length).toBe(45_000);
+  });
+
   it("写代码时会从流式 JSON 里识别正在写入的文件", async () => {
     process.env.OPENAI_API_KEY = "test-openai-key";
     const output = {

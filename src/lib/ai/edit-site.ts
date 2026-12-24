@@ -193,7 +193,7 @@ async function requestEditOutput(
       touch();
     }
     const rawReasoning = rawFull.slice(rawReasoningOffset);
-    const text = (sdkReasoning || rawReasoning).trim().slice(0, 40_000);
+    const text = (sdkReasoning || rawReasoning).trim();
     if (!text || text === lastSent) return;
     lastSent = text;
     progressChain = progressChain.then(() => onReasoning(text)).catch(() => {});
