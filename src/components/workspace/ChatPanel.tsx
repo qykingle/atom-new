@@ -56,6 +56,8 @@ export function ChatPanel({
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const followBottomRef = useRef(true);
+  const [showJumpToBottom, setShowJumpToBottom] = useState(false);
 
   const activeTask = useMemo(
     () => state.tasks.find((task) => task.id === activeTaskId) ?? null,
@@ -72,15 +74,34 @@ export function ChatPanel({
 
   useEffect(() => {
     const node = scrollRef.current;
-    if (!node) return;
-    node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
+    if (!node || !followBottomRef.current) return;
+    node.scrollTop = node.scrollHeight;
   }, [state.messages.length, activeTask?.status, activeTask?.steps]);
+
+  function handleScroll() {
+    const node = scrollRef.current;
+    if (!node) return;
+    const distanceToBottom = node.scrollHeight - node.scrollTop - node.clientHeight;
+    const atBottom = distanceToBottom < 64;
+    followBottomRef.current = atBottom;
+    setShowJumpToBottom(!atBottom);
+  }
+
+  function jumpToBottom() {
+    const node = scrollRef.current;
+    if (!node) return;
+    followBottomRef.current = true;
+    setShowJumpToBottom(false);
+    node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
+  }
 
   async function submit(content: string) {
     const text = content.trim();
     if (text.length < 2 || sending || running || generationIncomplete) return;
     setSending(true);
     setError(null);
+    followBottomRef.current = true;
+    setShowJumpToBottom(false);
     try {
       await onSend(text, selectedElement);
       setDraft("");
@@ -154,8 +175,13 @@ export function ChatPanel({
         </div>
       ) : null}
 
-      <div ref={scrollRef} className="atoms-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
-        {state.messages.length === 0 && !generationIncomplete ? (
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={scrollRef}
+          onScroll={handleScroll}
+          className="atoms-scrollbar h-full space-y-4 overflow-y-auto px-4 py-4"
+        >
+          {state.messages.length === 0 && !generationIncomplete ? (
           <div className="rounded-2xl border border-dashed border-[#d9cfc0] bg-[#fbf8f2] px-4 py-6">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#f1e3d3] text-[#8e502a]">
               <Sparkles className="h-4 w-4" />
@@ -170,15 +196,26 @@ export function ChatPanel({
             <MessageBubble key={message.id} message={message} />
           ))
         )}
-        {latestTask ? (
-          <GenerationTurn
-            task={latestTask}
-            cancelling={cancelling}
-            retrying={retrying}
-            canRetry={generationIncomplete}
-            onCancel={() => void cancel()}
-            onRetry={() => void retry()}
-          />
+          {latestTask ? (
+            <GenerationTurn
+              task={latestTask}
+              cancelling={cancelling}
+              retrying={retrying}
+              canRetry={generationIncomplete}
+              onCancel={() => void cancel()}
+              onRetry={() => void retry()}
+            />
+          ) : null}
+        </div>
+        {showJumpToBottom ? (
+          <button
+            type="button"
+            onClick={jumpToBottom}
+            className="absolute bottom-3 right-4 z-10 inline-flex items-center gap-1 rounded-full border border-[#d5bc9f] bg-[#fffaf2] px-3 py-1.5 text-[11px] font-medium text-[#7c4d28] shadow-[0_6px_18px_rgba(61,45,27,0.12)] transition hover:bg-white"
+          >
+            <ChevronDown className="h-3.5 w-3.5" />
+            回到底部
+          </button>
         ) : null}
       </div>
 
