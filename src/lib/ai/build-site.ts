@@ -76,6 +76,6 @@ export async function generateSite(args: { prompt: string; projectType?: Project
       suggestions: output.suggestions.length ? output.suggestions : ["优化首屏文案", "调整页面配色", "增加常见问题区块"],
     };
   } catch (error) {
-    throw new ModelRequestError(modelRequestMessage(error, "模型生成网站失败，未创建项目。请到设置检查模型配置后重试。"));
+    throw new ModelRequestError(modelRequestMessage(error, "模型生成网站失败。请到设置检查模型配置后重试。"));
   }
 }

@@ -1,0 +1,217 @@
+import { nanoid } from "nanoid";
+import type { BuildTask, ProjectType, WorkspaceState } from "@/lib/types";
+import { getWorkspaceStore } from "@/lib/db";
+import { generateSite, type GeneratedSite } from "@/lib/ai/build-site";
+import { resolveProvider } from "@/lib/ai/provider";
+import { validateProjectFiles } from "@/lib/validation/paths";
+import { inferProjectType } from "./content";
+import { runStaticChecks } from "./runtime-check";
+import { renderSiteFiles } from "./templates";
+import {
+  advanceTaskStep,
+  appendMessage,
+  bumpProject,
+  createTaskSteps,
+  createVersion,
+  failTask,
+  finishTask,
+  loadWorkspace,
+  ProjectValidationError,
+  saveWorkspace,
+  toProjectFile,
+  updateTaskProgress,
+} from "./service";
+
+const GENERATION_STEPS = ["理解需求", "规划页面结构", "编写项目文件", "运行静态检查"];
+const IN_PROGRESS = new Set(["queued", "analyzing", "planning", "writing", "running", "rendering"]);
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+function isInProgress(task: BuildTask): boolean {
+  return IN_PROGRESS.has(task.status);
+}
+
+function provisionalName(prompt: string, name?: string): string {
+  if (name?.trim()) return name.trim();
+  const text = prompt.replace(/\s+/g, " ").trim();
+  return text.length > 24 ? `${text.slice(0, 24)}…` : text;
+}
+
+function makeGenerationTask(prompt: string, provider: BuildTask["provider"]): BuildTask {
+  return {
+    id: `task_${nanoid(10)}`,
+    prompt,
+    status: "analyzing",
+    provider,
+    steps: createTaskSteps(GENERATION_STEPS),
+    filesChanged: [],
+    resultSummary: [],
+    error: null,
+    createdAt: now(),
+    completedAt: null,
+  };
+}
+
+/**
+ * 先把项目落成一个没有文件的草稿，让页面可以立即打开并显示生成进度。
+ * 真正的模型调用在 runProjectGeneration 中异步完成。
+ */
+export async function createDraftProject(input: {
+  ownerId: string;
+  prompt: string;
+  name?: string;
+  projectType?: ProjectType;
+}): Promise<WorkspaceState> {
+  const resolved = await resolveProvider();
+  const createdAt = now();
+  const task = makeGenerationTask(input.prompt, resolved.name);
+  const state: WorkspaceState = {
+    schemaVersion: 1,
+    project: {
+      id: `prj_${nanoid(12)}`,
+      ownerId: input.ownerId,
+      description: "",
+      name: provisionalName(input.prompt, input.name),
+      prompt: input.prompt,
+      projectType: input.projectType ?? inferProjectType(input.prompt),
+      status: "draft",
+      framework: "static-html",
+      currentVersionId: null,
+      revision: 1,
+      publishedUrl: null,
+      publishedAt: null,
+      createdAt,
+      updatedAt: createdAt,
+    },
+    files: [],
+    messages: [],
+    tasks: [task],
+    versions: [],
+    deployments: [],
+  };
+  await getWorkspaceStore().create(state);
+  return state;
+}
+
+function buildCompletedState(
+  state: WorkspaceState,
+  taskId: string,
+  input: { prompt: string; name?: string },
+  generated: GeneratedSite,
+): WorkspaceState {
+  const name = input.name?.trim();
+  const spec = name ? { ...generated.spec, brand: name } : generated.spec;
+  const rawFiles = name ? renderSiteFiles(spec) : generated.files;
+  const validation = runStaticChecks(rawFiles);
+  if (!validation.ok) throw new ProjectValidationError(validation.errors.join("；"));
+  const checked = validateProjectFiles(rawFiles);
+  if (checked.errors.length > 0) throw new ProjectValidationError(checked.errors.join("；"));
+  const files = checked.files.map((file) => toProjectFile(file.path, file.content, "ai"));
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task) throw new ProjectValidationError("生成任务不存在");
+  const completedTask = finishTask(task, generated.summary, files.map((file) => file.path));
+  const version = createVersion(state, {
+    name: "初版网站",
+    summary: "根据中文需求生成的完整首版",
+    source: "ai",
+    changedFiles: files.map((file) => file.path),
+    files: files.map((file) => ({ path: file.path, content: file.content })),
+  });
+  const userMessage = appendMessage(state, {
+    role: "user",
+    content: input.prompt,
+    metadata: { kind: "chat", provider: generated.provider },
+  });
+  const assistantMessage = appendMessage(state, {
+    role: "assistant",
+    content: generated.assistantMessage || `已完成「${state.project.name}」初版。\n\n我为你生成了可独立运行的 HTML/CSS/JS 项目，并完成移动端适配与基础交互。\n\n接下来可以直接在右侧预览，也可以继续用中文告诉我需要修改的地方。`,
+    metadata: {
+      taskId,
+      provider: generated.provider,
+      filesChanged: files.map((file) => file.path),
+      summary: completedTask.resultSummary,
+      verification: "静态检查通过",
+      suggestions: generated.suggestions,
+      kind: "task_result",
+    },
+  });
+  return {
+    ...state,
+    files,
+    messages: [...state.messages, userMessage, assistantMessage],
+    tasks: state.tasks.map((item) => item.id === taskId ? completedTask : item),
+    versions: [...state.versions, version],
+    project: {
+      ...state.project,
+      name: name || generated.projectName || generated.spec.brand,
+      description: generated.spec.tagline,
+      projectType: generated.spec.projectType,
+      status: "ready",
+      currentVersionId: version.id,
+      revision: state.project.revision + 1,
+      updatedAt: now(),
+    },
+  };
+}
+
+async function markGenerationFailed(projectId: string, ownerId: string, taskId: string, message: string): Promise<WorkspaceState> {
+  const state = await loadWorkspace(projectId, ownerId);
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task || !isInProgress(task)) return state;
+  const failedTask = failTask(task, message);
+  const next = bumpProject(
+    { ...state, tasks: state.tasks.map((item) => item.id === taskId ? failedTask : item) },
+    { status: "error" },
+  );
+  await saveWorkspace(state, next);
+  return next;
+}
+
+export async function runProjectGeneration(input: {
+  projectId: string;
+  ownerId: string;
+  taskId: string;
+  prompt: string;
+  name?: string;
+  projectType?: ProjectType;
+}): Promise<WorkspaceState> {
+  let state = await loadWorkspace(input.projectId, input.ownerId);
+  const initialTask = state.tasks.find((task) => task.id === input.taskId);
+  if (!initialTask || !isInProgress(initialTask)) return state;
+
+  try {
+    state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) =>
+      advanceTaskStep(task, 1, "正在理解需求并规划网站结构"),
+    );
+    const planningTask = state.tasks.find((task) => task.id === input.taskId);
+    if (!planningTask || !isInProgress(planningTask)) return state;
+
+    const generated = await generateSite({ prompt: input.prompt, projectType: input.projectType });
+    state = await loadWorkspace(input.projectId, input.ownerId);
+    const afterGeneration = state.tasks.find((task) => task.id === input.taskId);
+    if (!afterGeneration || !isInProgress(afterGeneration)) return state;
+
+    state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) =>
+      advanceTaskStep(task, 2, "正在写入项目文件并运行静态检查"),
+    );
+    const writingTask = state.tasks.find((task) => task.id === input.taskId);
+    if (!writingTask || !isInProgress(writingTask)) return state;
+
+    const next = buildCompletedState(state, input.taskId, input, generated);
+    await saveWorkspace(state, next);
+    return next;
+  } catch (error) {
+    const message = error instanceof Error && error.message ? error.message : "生成网站失败，请稍后重试。";
+    try {
+      return await markGenerationFailed(input.projectId, input.ownerId, input.taskId, message);
+    } catch {
+      try {
+        return await loadWorkspace(input.projectId, input.ownerId);
+      } catch {
+        return state;
+      }
+    }
+  }
+}

@@ -1,7 +1,8 @@
+import { after } from "next/server";
 import { createProjectSchema } from "@/lib/validation/schemas";
 import { getOrCreateOwner } from "@/lib/db/owner";
-import { generateSite } from "@/lib/ai/build-site";
-import { createProject, listProjects } from "@/lib/projects/service";
+import { listProjects } from "@/lib/projects/service";
+import { createDraftProject, runProjectGeneration } from "@/lib/projects/generation";
 import { errorResponse, json, publicProject, publicWorkspaceState, readJson } from "@/lib/http/api";
 
 export async function GET() {
@@ -15,17 +16,20 @@ export async function POST(request: Request) {
   try {
     const { ownerId } = await getOrCreateOwner();
     const input = createProjectSchema.parse(await readJson(request));
-    const generated = await generateSite({ prompt: input.prompt, projectType: input.projectType });
-    const preset = {
-      spec: generated.spec,
-      files: generated.files,
-      projectName: generated.projectName,
-      summary: generated.summary,
-      assistantMessage: generated.assistantMessage,
-      suggestions: generated.suggestions,
-    };
-    const state = await createProject({ ownerId, prompt: input.prompt, name: input.name, projectType: input.projectType, provider: generated.provider, preset });
+    const state = await createDraftProject({ ownerId, prompt: input.prompt, name: input.name, projectType: input.projectType });
+    const taskId = state.tasks[0]?.id;
+    if (!taskId) throw new Error("missing generation task");
+    after(async () => {
+      await runProjectGeneration({
+        projectId: state.project.id,
+        ownerId,
+        taskId,
+        prompt: input.prompt,
+        name: input.name,
+        projectType: input.projectType,
+      });
+    });
     const publicState = publicWorkspaceState(state);
-    return json({ project: publicProject(state.project), state: publicState }, 201);
+    return json({ project: publicProject(state.project), state: publicState, taskId }, 202);
   } catch (error) { return errorResponse(error); }
 }

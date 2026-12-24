@@ -6,7 +6,7 @@ Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想�
 
 ## 核心功能
 
-- **一句话生成网站**：输入中文需求，选择自动 / 企业官网 / 活动落地页 / 工作台应用，生成多文件静态项目；未配置模型时明确提示去设置，不再自动降级到 Mock。
+- **一句话生成网站**：输入中文需求，选择自动 / 企业官网 / 活动落地页 / 工作台应用，生成多文件静态项目；创建请求立即返回并跳转到项目页，模型生成在后台进行，可以查看步骤并随时「停止生成」。未配置模型时明确提示去设置，不再自动降级到 Mock。
 - **对话修改**：任务以「分析需求 → 规划文件变更 → 写入文件 → 静态检查」步骤展示，可轮询进度、停止未完成任务；模型失败或输出不合法时任务标记失败，旧项目保持不变。
 - **隔离预览**：右侧 iframe 真实运行生成页面，支持桌面 / 平板 / 手机尺寸切换、新窗口打开、预览内选中元素并回传选择器，供对话做定向修改。
 - **Code / Files**：CodeMirror 6 语法高亮代码编辑、文件树、新建、重命名、删除、未保存提示、保存后自动生成版本并刷新预览。
@@ -151,7 +151,7 @@ npm test
 npm run build
 ```
 
-最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 5 个文件 60 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
+最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 6 个文件 65 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
 
 ## 安全边界
 
@@ -165,7 +165,7 @@ npm run build
 
 ## 已知限制
 
-- 对话修改的异步执行使用 Next.js `after()`，属于 **best-effort**；项目当前没有 Redis / 持久任务队列，进程中断可能留下未完成任务，刷新后可继续查看但不会自动重试。生产级高可靠任务应改为持久队列。
+- 新建项目的模型生成和对话修改都使用 Next.js `after()` 异步执行，属于 **best-effort**；项目当前没有 Redis / 持久任务队列，进程中断可能留下未完成任务，刷新后可继续查看但不会自动重试。生产级高可靠任务应改为持久队列。
 - 导出仅支持项目 JSON 与内联单文件 HTML，**暂不支持 ZIP**。
 - 首版只生成 `static-html` 多文件站点，不支持 React / Vue / Next.js 等框架项目、自定义域名、GitHub 导出、多 Agent 赛马、账号登录或团队协作。
 - PostgreSQL / Neon 存储实现与迁移脚本已提供，但当前开发环境没有真实数据库实例，**尚未做过真实数据库集成验证**；Vercel 发布只用 stub fetch 测试了配置与 payload，**尚未调用真实 Vercel API 验证**。

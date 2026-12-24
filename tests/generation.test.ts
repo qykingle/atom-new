@@ -1,0 +1,114 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderSiteFiles } from "@/lib/projects/templates";
+import { makeSiteSpec, resetProviderEnv, useTemporaryStore } from "./fixtures";
+
+const { generateSiteMock } = vi.hoisted(() => ({ generateSiteMock: vi.fn() }));
+
+vi.mock("@/lib/ai/build-site", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/ai/build-site")>();
+  return { ...actual, generateSite: generateSiteMock };
+});
+
+import { createDraftProject, runProjectGeneration } from "@/lib/projects/generation";
+import { cancelBuildTask } from "@/lib/projects/chat";
+import { loadWorkspace } from "@/lib/projects/service";
+
+const OWNER = "ws_generation_owner_123456";
+let cleanupStore: () => void;
+
+function generatedSite(name = "山屿咖啡") {
+  const spec = makeSiteSpec({ brand: name });
+  return {
+    spec,
+    files: renderSiteFiles(spec),
+    provider: "openai" as const,
+    projectName: name,
+    summary: ["生成首页", "生成样式"],
+    assistantMessage: `已完成「${name}」首版。`,
+    suggestions: ["调整主色"],
+  };
+}
+
+beforeEach(() => {
+  cleanupStore = useTemporaryStore().cleanup;
+  resetProviderEnv();
+  process.env.OPENAI_API_KEY = "test-openai-key";
+  generateSiteMock.mockReset();
+  generateSiteMock.mockResolvedValue(generatedSite());
+});
+
+afterEach(() => {
+  cleanupStore();
+  resetProviderEnv();
+});
+
+describe("异步项目生成", () => {
+  it("先创建草稿并立即返回，尚未创建版本或文件", async () => {
+    const state = await createDraftProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网" });
+    expect(state.project.status).toBe("draft");
+    expect(state.files).toEqual([]);
+    expect(state.versions).toEqual([]);
+    expect(state.tasks).toHaveLength(1);
+    expect(state.tasks[0].status).toBe("analyzing");
+    expect(generateSiteMock).not.toHaveBeenCalled();
+  });
+
+  it("后台生成成功后写入文件、版本、消息并完成任务", async () => {
+    const state = await createDraftProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网" });
+    const final = await runProjectGeneration({
+      projectId: state.project.id,
+      ownerId: OWNER,
+      taskId: state.tasks[0].id,
+      prompt: "为杭州一家精品咖啡品牌做官网",
+    });
+    expect(generateSiteMock).toHaveBeenCalledTimes(1);
+    expect(final.project.status).toBe("ready");
+    expect(final.files.some((file) => file.path === "index.html")).toBe(true);
+    expect(final.versions).toHaveLength(1);
+    expect(final.versions[0].isRunnable).toBe(true);
+    expect(final.project.currentVersionId).toBe(final.versions[0].id);
+    expect(final.tasks[0].status).toBe("completed");
+    expect(final.tasks[0].steps.every((step) => step.status === "completed")).toBe(true);
+    expect(final.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("用户停止后后台不再调用模型，也不会写入文件", async () => {
+    const state = await createDraftProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网" });
+    const cancelled = await cancelBuildTask(state.project.id, OWNER, state.tasks[0].id);
+    expect(cancelled.tasks[0].status).toBe("cancelled");
+
+    const afterRun = await runProjectGeneration({
+      projectId: state.project.id,
+      ownerId: OWNER,
+      taskId: state.tasks[0].id,
+      prompt: "为杭州一家精品咖啡品牌做官网",
+    });
+    expect(generateSiteMock).not.toHaveBeenCalled();
+    expect(afterRun.tasks[0].status).toBe("cancelled");
+    expect(afterRun.files).toEqual([]);
+    expect(afterRun.versions).toEqual([]);
+  });
+
+  it("模型失败时任务转为 failed，项目保留为可重开的草稿", async () => {
+    generateSiteMock.mockRejectedValueOnce(new Error("upstream unavailable"));
+    const state = await createDraftProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网" });
+    const failed = await runProjectGeneration({
+      projectId: state.project.id,
+      ownerId: OWNER,
+      taskId: state.tasks[0].id,
+      prompt: "为杭州一家精品咖啡品牌做官网",
+    });
+    expect(failed.tasks[0].status).toBe("failed");
+    expect(failed.tasks[0].error).toContain("upstream unavailable");
+    expect(failed.project.status).toBe("error");
+    expect(failed.files).toEqual([]);
+    expect(failed.versions).toEqual([]);
+    const reloaded = await loadWorkspace(state.project.id, OWNER);
+    expect(reloaded.tasks[0].status).toBe("failed");
+  });
+
+  it("没有模型配置时不会创建无法进行的草稿", async () => {
+    resetProviderEnv();
+    await expect(createDraftProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网" })).rejects.toThrow("尚未配置模型");
+  });
+});
