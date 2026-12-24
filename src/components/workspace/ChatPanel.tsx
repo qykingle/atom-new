@@ -23,7 +23,7 @@ import {
   X,
 } from "lucide-react";
 import type { BuildTask, Message, SelectedElement, TaskStep, WorkspaceState } from "@/lib/types";
-import { TASK_STATUS_LABELS, isTaskActive, type SystemStatus } from "@/lib/client/workspace";
+import { isTaskActive, type SystemStatus } from "@/lib/client/workspace";
 import { formatRelativeTime } from "@/lib/client/api";
 
 interface ChatPanelProps {
@@ -154,15 +154,6 @@ export function ChatPanel({
         </div>
       ) : null}
 
-      {latestTask && !generationIncomplete ? (
-        <TaskCard
-          task={latestTask}
-          isActive={running && latestTask.id === activeTaskId}
-          cancelling={cancelling}
-          onCancel={() => void cancel()}
-        />
-      ) : null}
-
       <div ref={scrollRef} className="atoms-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
         {state.messages.length === 0 && !generationIncomplete ? (
           <div className="rounded-2xl border border-dashed border-[#d9cfc0] bg-[#fbf8f2] px-4 py-6">
@@ -179,11 +170,12 @@ export function ChatPanel({
             <MessageBubble key={message.id} message={message} />
           ))
         )}
-        {generationIncomplete && latestTask ? (
+        {latestTask ? (
           <GenerationTurn
             task={latestTask}
             cancelling={cancelling}
             retrying={retrying}
+            canRetry={generationIncomplete}
             onCancel={() => void cancel()}
             onRetry={() => void retry()}
           />
@@ -293,90 +285,6 @@ export function ChatPanel({
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-function TaskCard({
-  task,
-  isActive,
-  cancelling,
-  onCancel,
-}: {
-  task: BuildTask;
-  isActive: boolean;
-  cancelling: boolean;
-  onCancel: () => void;
-}) {
-  const doneCount = task.steps.filter((step) => step.status === "completed").length;
-  const total = Math.max(task.steps.length, 1);
-  const percent = task.status === "completed" ? 100 : Math.round((doneCount / total) * 100);
-  const tone =
-    task.status === "completed"
-      ? "border-[#c7ddcf] bg-[#f4faf6]"
-      : task.status === "failed"
-        ? "border-[#e8c0b8] bg-[#fff6f3]"
-        : task.status === "cancelled"
-          ? "border-[#ddd5ca] bg-[#faf7f2]"
-          : "border-[#e3c9aa] bg-[#fcf3e8]";
-
-  return (
-    <div className={`shrink-0 border-b px-4 py-3 ${tone}`}>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          {isActive ? (
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#9a5a2d]" />
-          ) : task.status === "completed" ? (
-            <Check className="h-3.5 w-3.5 shrink-0 text-[#317a57]" />
-          ) : (
-            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#a44b3d]" />
-          )}
-          <span className="truncate text-xs font-semibold text-[#3a3027]">
-            {isActive ? "正在执行任务" : "最近任务"} · {TASK_STATUS_LABELS[task.status]}
-          </span>
-        </div>
-        {isActive ? (
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={cancelling}
-            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-[#d7bfa5] bg-white/70 px-2 text-[10px] font-medium text-[#7f4d29] hover:bg-white disabled:opacity-60"
-          >
-            {cancelling ? <Loader2 className="h-3 w-3 animate-spin" /> : <Square className="h-2.5 w-2.5 fill-current" />}
-            停止
-          </button>
-        ) : (
-          <span className="shrink-0 text-[10px] text-[#948a7d]">{formatRelativeTime(task.createdAt)}</span>
-        )}
-      </div>
-      <p className="mt-1.5 line-clamp-1 text-[11px] text-[#7d7163]">{task.prompt}</p>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/80">
-        <div
-          className={`h-full rounded-full transition-all duration-500 ${task.status === "failed" ? "bg-[#c26758]" : isActive ? "bg-[#a86434]" : "bg-[#4b886c]"}`}
-          style={{ width: `${Math.max(percent, isActive ? 8 : 0)}%` }}
-        />
-      </div>
-      {isActive || task.status === "failed" ? (
-        <ul className="mt-2 space-y-1.5">
-          {task.steps.map((step) => (
-            <StepRow key={step.id} step={step} />
-          ))}
-        </ul>
-      ) : null}
-      {task.status === "failed" && task.error ? (
-        <p className="mt-2 rounded-md bg-white/70 px-2 py-1.5 text-[11px] leading-4 text-[#9c3e31]">{task.error}</p>
-      ) : null}
-      {task.status === "completed" && task.resultSummary.length > 0 ? (
-        <p className="mt-1.5 line-clamp-2 text-[11px] leading-4 text-[#4d6e5d]">{task.resultSummary.join("；")}</p>
-      ) : null}
-      {hasTaskReasoning(task) ? (
-        <details className="mt-2 rounded-md border border-[#e9dfd1] bg-white/60 px-2 py-1.5">
-          <summary className="cursor-pointer select-none text-[10px] font-medium text-[#8a745d]">
-            查看模型思考过程{(task.reasoningHistory?.length ?? 0) > 0 ? `（${(task.reasoningHistory?.length ?? 0) + (task.reasoning ? 1 : 0)} 轮）` : ""}
-          </summary>
-          <ReasoningSections task={task} />
-        </details>
-      ) : null}
     </div>
   );
 }
@@ -496,12 +404,14 @@ function GenerationTurn({
   task,
   cancelling,
   retrying,
+  canRetry = true,
   onCancel,
   onRetry,
 }: {
   task: BuildTask;
   cancelling: boolean;
   retrying: boolean;
+  canRetry?: boolean;
   onCancel: () => void;
   onRetry: () => void;
 }) {
@@ -558,12 +468,12 @@ function GenerationTurn({
 
           <p className="mt-1 text-[11px] leading-5 text-[#7d7163]">
             {active
-              ? "正在按步骤生成网站，进度会实时更新。"
+              ? "正在按步骤处理，进度会实时更新。"
               : failed
                 ? "这次生成没有完成，没有写入不完整的文件。"
                 : cancelled
                   ? "已停止生成，没有写入任何文件。"
-                  : "生成已完成，正在切换到预览。"}
+                  : "本次处理已完成。"}
           </p>
 
           {expanded ? (
@@ -599,7 +509,7 @@ function GenerationTurn({
 
           {active ? (
             <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#f0e8dc] pt-2.5">
-              <span className="text-[10px] text-[#9a8c7b]">生成完成后会自动显示右侧预览</span>
+              <span className="text-[10px] text-[#9a8c7b]">处理完成后会自动刷新右侧预览</span>
               <button
                 type="button"
                 onClick={onCancel}
@@ -618,7 +528,7 @@ function GenerationTurn({
             </p>
           ) : null}
 
-          {!active && (failed || cancelled) ? (
+          {!active && (failed || cancelled) && canRetry ? (
             <div className="mt-2.5 flex items-center justify-end gap-2 border-t border-[#f0e8dc] pt-2.5">
               <span className="text-[10px] text-[#9a8c7b]">没有写入不完整的文件，可以重新尝试</span>
               <button
