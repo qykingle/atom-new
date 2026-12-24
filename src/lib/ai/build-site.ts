@@ -4,6 +4,7 @@ import type { SiteSpec } from "@/lib/projects/content";
 import { THEMES } from "@/lib/projects/theme";
 import { renderSiteFiles } from "@/lib/projects/templates";
 import { runStaticChecks } from "@/lib/projects/runtime-check";
+import { assertReactPreviewRenders } from "@/lib/runtime/react-render-check";
 import { ModelNotConfiguredError, ModelRequestError, modelRequestMessage, resolveModelAttempts } from "./provider";
 import { normalizeDraftProjectType, siteDraftSchema, type SiteDraft } from "./site-plan";
 
@@ -155,6 +156,11 @@ export async function generateSite(args: {
         const files = renderSiteFiles(spec);
         const check = runStaticChecks(files);
         if (!check.ok) throw new Error(`生成结果未通过静态检查：${check.errors.join("；")}`);
+        try {
+          await assertReactPreviewRenders(files);
+        } catch (error) {
+          throw new Error(`生成结果无法渲染：${error instanceof Error ? error.message : "页面无法渲染"}`);
+        }
         const reasoning = cleanReasoning(candidate.getReasoningText?.() ?? reasoningText);
         const suggestions = output.suggestions.slice(0, 4);
         return {

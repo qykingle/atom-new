@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { runStaticChecks } from "@/lib/projects/runtime-check";
 import { renderSiteFiles } from "@/lib/projects/templates";
 import { buildLivePreviewDocument, buildPreviewDocument, previewHeaders } from "@/lib/runtime/preview";
+import { assertReactPreviewRenders } from "@/lib/runtime/react-render-check";
 import { buildVercelDeploymentPayload, vercelDeploymentName, vercelProjectSlug } from "@/lib/publish/vercel";
 import type { ProjectType, WorkspaceState } from "@/lib/types";
 import { makeSiteSpec } from "./fixtures";
@@ -120,6 +121,18 @@ describe("预览构建", () => {
     expect(html.length).toBeGreaterThan(100_000);
   });
 
+  it("把缺失导出的组件识别为预览编译错误，而不是静默白屏", async () => {
+    const files = renderSiteFiles(makeSiteSpec()).map((file) =>
+      file.path === "src/components/MarketingSite.tsx"
+        ? { ...file, content: 'import { Box } from "@mantine/core";\n' }
+        : file,
+    );
+    const html = await buildLivePreviewDocument(files);
+    expect(html).toContain("React 预览编译失败");
+    expect(html).toContain("MarketingSite");
+    expect(html).toContain("不存在的组件或导出");
+  });
+
   it("阻止 React 预览读取项目目录之外的文件", async () => {
     const files = renderSiteFiles(makeSiteSpec()).map((file) =>
       file.path === "src/App.tsx" ? { ...file, content: `import "/etc/passwd";\n${file.content}` } : file,
@@ -176,5 +189,40 @@ describe("Vercel 发布载荷", () => {
       outputDirectory: "dist",
       installCommand: "npm install",
     });
+  });
+});
+
+
+describe("渲染烟雾检查", () => {
+  it("正常生成的模板通过真实 React 渲染检查", async () => {
+    await expect(assertReactPreviewRenders(renderSiteFiles(makeSiteSpec()))).resolves.toBeUndefined();
+  });
+
+  it("组件缺失导出时给出可修复的具体错误", async () => {
+    const files = renderSiteFiles(makeSiteSpec()).map((file) =>
+      file.path === "src/components/MarketingSite.tsx"
+        ? { ...file, content: 'import { Box } from "@mantine/core";\n' }
+        : file,
+    );
+    await expect(assertReactPreviewRenders(files)).rejects.toThrow("MarketingSite");
+    await expect(assertReactPreviewRenders(files)).rejects.toThrow("不存在的组件或导出");
+  });
+
+  it("页面渲染时抛错会被捕获", async () => {
+    const files = renderSiteFiles(makeSiteSpec()).map((file) =>
+      file.path === "src/App.tsx"
+        ? { ...file, content: 'export default function App() { throw new Error("渲染时炸了"); }' }
+        : file,
+    );
+    await expect(assertReactPreviewRenders(files)).rejects.toThrow("渲染时炸了");
+  });
+
+  it("渲染出空内容时拦截白屏", async () => {
+    const files = renderSiteFiles(makeSiteSpec()).map((file) =>
+      file.path === "src/App.tsx"
+        ? { ...file, content: "export default function App() { return null; }" }
+        : file,
+    );
+    await expect(assertReactPreviewRenders(files)).rejects.toThrow("没有任何可见内容");
   });
 });

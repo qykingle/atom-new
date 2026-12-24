@@ -263,4 +263,99 @@ describe("对话修改", () => {
     generateTextMock.mockRejectedValueOnce(new Error("timeout"));
     await expect(editSiteWithModel({ files: filesFromFixture(), prompt: "改一下标题" })).rejects.toBeInstanceOf(ModelRequestError);
   });
+
+  it("修改后组件丢失导出时，会把白屏错误反馈给模型并自动修复", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    const files = filesFromFixture();
+    const original = files.find((file) => file.path === "src/components/MarketingSite.tsx")!.content;
+    const repaired = original.replace(
+      "export function MarketingSite() {",
+      "export function MarketingSite() {\n  // automatically repaired",
+    );
+    generateTextMock
+      .mockResolvedValueOnce({
+        output: {
+          summary: ["改了一下营销页"],
+          reply: "已完成修改。",
+          suggestions: ["继续调整"],
+          operations: [{
+            path: "src/components/MarketingSite.tsx",
+            type: "write",
+            content: "import { Box } from \"@mantine/core\";\n",
+            reason: "测试用坏文件",
+          }],
+        },
+      })
+      .mockResolvedValueOnce({
+        output: {
+          summary: ["补全 MarketingSite 组件"],
+          reply: "已补全缺失的产品组件。",
+          suggestions: ["再调整首页"],
+          operations: [{
+            path: "src/components/MarketingSite.tsx",
+            type: "write",
+            content: repaired,
+            reason: "恢复完整组件",
+          }],
+        },
+      });
+
+    const proposal = await editSiteWithModel({ files, prompt: "调整一下首页" });
+    expect(generateTextMock).toHaveBeenCalledTimes(2);
+    expect(proposal.autoRepairCount).toBe(1);
+    expect(proposal.verification).toContain("自动修复");
+    expect(proposal.summary).toContain("自动修复预览渲染问题");
+    expect(proposal.reply).toContain("自动修复");
+    expect(proposal.operations).toHaveLength(1);
+    expect(proposal.operations[0].content).toContain("automatically repaired");
+    const repairInput = generateTextMock.mock.calls[1][0] as { prompt: string };
+    expect(repairInput.prompt).toContain("不存在的组件或导出");
+    expect(repairInput.prompt).toContain("MarketingSite");
+  });
+
+  it("自动修复后回到修改前内容时，不提交坏版本而是成功回退", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    const files = filesFromFixture();
+    const original = files.find((file) => file.path === "src/components/MarketingSite.tsx")!.content;
+    const bad = "import { Box } from \"@mantine/core\";\n";
+    const response = (content: string) => ({
+      output: {
+        summary: ["测试"],
+        reply: "测试",
+        suggestions: [],
+        operations: [{ path: "src/components/MarketingSite.tsx", type: "write" as const, content, reason: "测试" }],
+      },
+    });
+    generateTextMock.mockResolvedValueOnce(response(bad)).mockResolvedValueOnce(response(original));
+
+    const proposal = await editSiteWithModel({ files, prompt: "调整一下首页" });
+    expect(generateTextMock).toHaveBeenCalledTimes(2);
+    expect(proposal.autoRepairCount).toBe(1);
+    expect(proposal.operations).toEqual([]);
+    expect(proposal.reply).toContain("回退到修改前");
+    expect(proposal.verification).toContain("恢复修改前内容");
+  });
+
+  it("自动修复两次仍无法渲染时不返回坏修改，原文件保持不变", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    const files = filesFromFixture();
+    generateTextMock.mockResolvedValue({
+      output: {
+        summary: ["改了一下营销页"],
+        reply: "已完成修改。",
+        suggestions: [],
+        operations: [{
+          path: "src/components/MarketingSite.tsx",
+          type: "write",
+          content: "import { Box } from \"@mantine/core\";\n",
+          reason: "测试用坏文件",
+        }],
+      },
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(editSiteWithModel({ files, prompt: "调整一下首页" })).rejects.toThrow("自动修复 2 次后仍未通过");
+    expect(generateTextMock).toHaveBeenCalledTimes(3);
+    expect(files.find((file) => file.path === "src/components/MarketingSite.tsx")!.content).toContain("export function MarketingSite");
+    warn.mockRestore();
+  });
 });

@@ -1,3 +1,4 @@
+import { transformSync } from "esbuild";
 import type { ValidationResult } from "@/lib/types";
 import { validateProjectFiles } from "@/lib/validation/paths";
 
@@ -73,10 +74,8 @@ export function runStaticChecks(files: Array<{ path: string; content: string }>)
     if (/\b(eval|new Function)\s*\(/.test(file.content)) {
       errors.push(`${file.path} 包含被禁止的动态代码执行写法`);
     }
-    const opened = (file.content.match(/[{}]/g) ?? []).length;
-    if (opened > 0 && !roughBraceBalance(file.content)) {
-      errors.push(`${file.path} 存在未闭合的花括号`);
-    }
+    const syntaxIssue = scriptSyntaxIssue(file);
+    if (syntaxIssue) errors.push(`${file.path} 存在语法错误：${syntaxIssue}`);
   }
 
   const cssFiles = files.filter((file) => file.path.endsWith(".css"));
@@ -95,18 +94,19 @@ function countUnescaped(text: string, char: string): number {
   return (text.match(new RegExp(`\\${char}`, "g")) ?? []).length;
 }
 
-function roughBraceBalance(source: string): boolean {
-  const stripped = source
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/[^\n]*/g, "")
-    .replace(/"(?:\\.|[^"\\])*"/g, '""')
-    .replace(/'(?:\\.|[^'\\])*'/g, "''")
-    .replace(/`(?:\\.|[^`\\])*`/g, "``");
-  let depth = 0;
-  for (const char of stripped) {
-    if (char === "{") depth += 1;
-    if (char === "}") depth -= 1;
-    if (depth < 0) return false;
+function scriptSyntaxIssue(file: { path: string; content: string }): string | null {
+  const loader = file.path.endsWith(".tsx")
+    ? "tsx"
+    : file.path.endsWith(".ts")
+      ? "ts"
+      : file.path.endsWith(".jsx")
+        ? "jsx"
+        : "js";
+  try {
+    transformSync(file.content, { loader, sourcefile: file.path, jsx: "automatic", logLevel: "silent" });
+    return null;
+  } catch (error) {
+    const message = error instanceof Error ? error.message.replace(/^.*?:\s*/, "") : "无法解析脚本";
+    return message.replace(/\s+/g, " ").trim().slice(0, 300);
   }
-  return depth === 0;
 }

@@ -28,7 +28,7 @@ export async function queueChatTask(projectId: string, ownerId: string, input: S
     prompt: input.content,
     status: "analyzing",
     provider: resolved.name,
-    steps: createTaskSteps(["分析修改需求", "规划文件变更", "写入项目文件", "运行静态检查"]),
+    steps: createTaskSteps(["分析修改需求", "规划文件变更", "写入项目文件", "检查并验证页面渲染"]),
     filesChanged: [],
     resultSummary: [],
     error: null,
@@ -111,6 +111,7 @@ export async function runChatTask(projectId: string, ownerId: string, taskId: st
       suggestions: proposal.suggestions,
       provider: proposal.provider,
       selectedElement: input.selectedElement,
+      verification: proposal.verification,
     });
     return result.state;
   } catch (error) {

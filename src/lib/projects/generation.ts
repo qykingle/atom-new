@@ -22,7 +22,7 @@ import {
   updateTaskProgress,
 } from "./service";
 
-const GENERATION_STEPS = ["理解需求", "规划页面结构", "编写项目文件", "运行静态检查"];
+const GENERATION_STEPS = ["理解需求", "规划页面结构", "编写项目文件", "检查并验证页面渲染"];
 const IN_PROGRESS = new Set(["queued", "analyzing", "planning", "writing", "running", "rendering"]);
 
 function now(): string {
@@ -138,7 +138,7 @@ function buildCompletedState(
       provider: generated.provider,
       filesChanged: files.map((file) => file.path),
       summary: completedTask.resultSummary,
-      verification: "静态检查通过",
+      verification: "静态检查与页面渲染通过",
       suggestions: generated.suggestions,
       kind: "task_result",
     },
@@ -230,7 +230,7 @@ export async function runProjectGeneration(input: {
     }
 
     state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) =>
-      advanceTaskStep(task, 2, "正在写入项目文件并运行静态检查"),
+      advanceTaskStep(task, 2, "正在写入项目文件并检查页面渲染"),
     );
     const writingTask = state.tasks.find((task) => task.id === input.taskId);
     if (!writingTask || !isInProgress(writingTask)) return state;

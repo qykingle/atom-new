@@ -202,7 +202,7 @@ export async function createProject(input: {
       prompt: input.prompt,
       status: "running",
       provider: input.provider,
-      steps: createTaskSteps(["理解需求", "规划页面结构", "编写项目文件", "运行静态检查"]),
+      steps: createTaskSteps(["理解需求", "规划页面结构", "编写项目文件", "检查并验证页面渲染"]),
       filesChanged: [],
       resultSummary: [],
       error: null,
@@ -367,6 +367,7 @@ export async function applyPlanToWorkspace(input: {
   suggestions: string[];
   provider: ProviderName;
   selectedElement?: SelectedElement | null;
+  verification?: string;
 }): Promise<{ state: WorkspaceState; changedFiles: string[] }> {
   const state = await loadWorkspace(input.projectId, input.ownerId);
   const map = new Map(state.files.map((file) => [file.path, file.content]));
@@ -405,7 +406,9 @@ export async function applyPlanToWorkspace(input: {
       provider: input.provider,
       filesChanged: changedFiles,
       summary: input.summary,
-      verification: validation.warnings.length ? `检查通过，有 ${validation.warnings.length} 条提示` : "静态检查通过",
+      verification:
+        input.verification ??
+        (validation.warnings.length ? `检查通过，有 ${validation.warnings.length} 条提示` : "静态检查通过"),
       suggestions: input.suggestions,
       selectedElement: input.selectedElement ?? null,
       kind: "task_result",

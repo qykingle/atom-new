@@ -94,6 +94,14 @@ export async function bundleReactPreview(files: Array<{ path: string; content: s
       },
       logLevel: "silent",
     });
+    const blocking = result.warnings.filter((warning) => warning.id === "import-is-undefined");
+    if (blocking.length > 0) {
+      const reason = blocking
+        .slice(0, 4)
+        .map((warning) => describeWarning(warning, workdir))
+        .join("；");
+      throw new Error(`页面引用了不存在的组件或导出：${reason}`);
+    }
     return {
       js: result.outputFiles.find((file) => file.path.endsWith(".js"))?.text ?? "",
       css: result.outputFiles.find((file) => file.path.endsWith(".css"))?.text ?? "",
@@ -101,6 +109,18 @@ export async function bundleReactPreview(files: Array<{ path: string; content: s
   } finally {
     await rm(workdir, { recursive: true, force: true });
   }
+}
+
+function describeWarning(
+  warning: { text: string; location?: { file?: string; line?: number; column?: number } | null },
+  rootDir: string,
+): string {
+  const location = warning.location;
+  if (!location?.file) return warning.text;
+  const file = path.relative(rootDir, location.file);
+  const line = location.line ? `:${location.line}` : "";
+  const column = location.column ? `:${location.column}` : "";
+  return `${warning.text}（${file}${line}${column}）`;
 }
 
 /** 仅缓存最终预览 HTML，按本次输入文件内容整体哈希判断是否可复用。 */
