@@ -180,7 +180,7 @@ export async function createProject(input: {
       prompt: input.prompt,
       projectType: spec.projectType,
       status: "ready",
-      framework: "static-html",
+      framework: "react-vite-mantine",
       currentVersionId: null,
       revision: 0,
       publishedUrl: null,

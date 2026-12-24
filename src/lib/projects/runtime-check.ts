@@ -16,7 +16,19 @@ export function runStaticChecks(files: Array<{ path: string; content: string }>)
     return { ok: false, errors, warnings };
   }
 
-  if (!/<(main|section|header|h1)[\s>]/i.test(index)) {
+  const hasReactEntry = files.some((file) => file.path === "src/main.tsx");
+  const hasReactApp = files.some((file) => file.path === "src/App.tsx");
+  if (hasReactEntry && !hasReactApp) {
+    errors.push("React 项目缺少 src/App.tsx");
+  }
+  if (hasReactApp && !hasReactEntry) {
+    errors.push("React 项目缺少 src/main.tsx");
+  }
+  if (hasReactEntry && !/<div[^>]+id=["']root["']/i.test(index)) {
+    errors.push("React 项目的 index.html 缺少 id=\"root\" 挂载点");
+  }
+
+  if (!hasReactEntry && !/<(main|section|header|h1)[\s>]/i.test(index)) {
     errors.push("index.html 中没有可识别的页面内容");
   }
   if (!/<title>[^<]{2,}<\/title>/i.test(index)) {
@@ -56,7 +68,7 @@ export function runStaticChecks(files: Array<{ path: string; content: string }>)
     }
   }
 
-  const scriptFiles = files.filter((file) => /\.(js|mjs)$/.test(file.path));
+  const scriptFiles = files.filter((file) => /\.(js|mjs|jsx|ts|tsx)$/.test(file.path));
   for (const file of scriptFiles) {
     if (/\b(eval|new Function)\s*\(/.test(file.content)) {
       errors.push(`${file.path} 包含被禁止的动态代码执行写法`);

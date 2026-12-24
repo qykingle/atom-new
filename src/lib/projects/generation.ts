@@ -84,7 +84,7 @@ export async function createDraftProject(input: {
       prompt: input.prompt,
       projectType: input.projectType ?? inferProjectType(input.prompt),
       status: "draft",
-      framework: "static-html",
+      framework: "react-vite-mantine",
       currentVersionId: null,
       revision: 1,
       publishedUrl: null,

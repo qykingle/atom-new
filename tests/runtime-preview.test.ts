@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runStaticChecks } from "@/lib/projects/runtime-check";
 import { renderSiteFiles } from "@/lib/projects/templates";
-import { buildPreviewDocument, previewHeaders } from "@/lib/runtime/preview";
+import { buildLivePreviewDocument, buildPreviewDocument, previewHeaders } from "@/lib/runtime/preview";
 import { buildVercelDeploymentPayload, vercelDeploymentName, vercelProjectSlug } from "@/lib/publish/vercel";
 import type { ProjectType, WorkspaceState } from "@/lib/types";
 import { makeSiteSpec } from "./fixtures";
@@ -46,7 +46,21 @@ describe("模板与静态检查", () => {
     const files = renderSiteFiles(spec);
     const check = runStaticChecks(files);
     expect(spec.projectType).toBe(type);
-    expect(files.map((file) => file.path)).toEqual(expect.arrayContaining(["index.html", "styles/theme.css", "styles/main.css", "scripts/main.js", "site.json", "README.md"]));
+    expect(files.map((file) => file.path)).toEqual(expect.arrayContaining([
+      "index.html",
+      "package.json",
+      "vite.config.ts",
+      "src/main.tsx",
+      "src/App.tsx",
+      "src/components/SiteHeader.tsx",
+      "src/components/MarketingSite.tsx",
+      "src/components/TaskBoardApp.tsx",
+      "src/data/site.ts",
+      "src/styles.css",
+      "site.json",
+      "README.md",
+    ]));
+    expect(files.every((file) => file.path.includes("node_modules"))).toBe(false);
     expect(check.ok).toBe(true);
     expect(check.errors).toEqual([]);
   });
@@ -55,8 +69,8 @@ describe("模板与静态检查", () => {
     const base = renderSiteFiles(makeSiteSpec());
     const patched = base.map((file) => {
       if (file.path === "index.html") return { ...file, content: file.content.replace("</head>", '<script src="https://cdn.example.com/a.js"></script></head>') };
-      if (file.path === "styles/main.css") return { ...file, content: `${file.content}\n.broken { color: red;` };
-      if (file.path === "scripts/main.js") return { ...file, content: `${file.content}\neval("1")` };
+      if (file.path === "src/styles.css") return { ...file, content: `${file.content}\n.broken { color: red;` };
+      if (file.path === "src/components/MarketingSite.tsx") return { ...file, content: `${file.content}\neval("1")` };
       return file;
     });
     const result = runStaticChecks(patched);
@@ -90,6 +104,31 @@ describe("预览构建", () => {
     expect(html).toContain("缺少 index.html");
   });
 
+  it("把 React + Mantine 项目即时打包为沙盒可用的单文件预览", async () => {
+    const files = renderSiteFiles(makeSiteSpec());
+    const html = await buildLivePreviewDocument(files);
+    expect(html).toContain('data-atoms-react-bundle="true"');
+    expect(html).toContain('data-atoms-bridge="true"');
+    expect(html).toContain('Content-Security-Policy');
+    expect(html).not.toContain('src="./src/main.tsx"');
+    const bundleStart = html.indexOf('<script data-atoms-react-bundle="true">');
+    const bridgeStart = html.indexOf('<script data-atoms-bridge="true">');
+    expect(bundleStart).toBeGreaterThan(-1);
+    expect(bridgeStart).toBeGreaterThan(bundleStart);
+    expect(html.slice(bundleStart, bridgeStart)).toContain("</script>");
+    expect(html.slice(bridgeStart)).toContain("</body>");
+    expect(html.length).toBeGreaterThan(100_000);
+  });
+
+  it("阻止 React 预览读取项目目录之外的文件", async () => {
+    const files = renderSiteFiles(makeSiteSpec()).map((file) =>
+      file.path === "src/App.tsx" ? { ...file, content: `import "/etc/passwd";\n${file.content}` } : file,
+    );
+    const html = await buildLivePreviewDocument(files);
+    expect(html).toContain("React 预览编译失败");
+    expect(html).toContain("预览只能导入项目内文件或已安装的包");
+  });
+
   it("响应头使用不可被父级页面嵌入的沙盒策略", () => {
     const headers = previewHeaders() as Record<string, string>;
     expect(headers["Content-Security-Policy"]).toContain("frame-ancestors 'self'");
@@ -118,5 +157,24 @@ describe("Vercel 发布载荷", () => {
     expect(second).not.toBe(first);
     expect(first.length).toBeLessThanOrEqual(50);
     expect(vercelDeploymentName(miniState(), "My Site")).toBe("my-site");
+  });
+
+  it("为 React + Vite 项目配置安装、构建与 dist 输出目录", () => {
+    const spec = makeSiteSpec();
+    const now = new Date().toISOString();
+    const files = renderSiteFiles(spec).map((file) => ({
+      ...file,
+      language: "text",
+      source: "ai" as const,
+      updatedAt: now,
+    }));
+    const state = { ...miniState({ framework: "react-vite-mantine" }), files };
+    const payload = buildVercelDeploymentPayload(state);
+    expect(payload.projectSettings).toMatchObject({
+      framework: "vite",
+      buildCommand: "npm run build",
+      outputDirectory: "dist",
+      installCommand: "npm install",
+    });
   });
 });

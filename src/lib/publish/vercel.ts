@@ -51,10 +51,10 @@ export interface VercelDeploymentPayload {
   files: VercelPayloadFile[];
   target: "production" | "preview";
   projectSettings: {
-    framework: null;
-    buildCommand: null;
-    outputDirectory: null;
-    installCommand: null;
+    framework: "vite" | null;
+    buildCommand: string | null;
+    outputDirectory: string | null;
+    installCommand: string | null;
     devCommand: null;
   };
 }
@@ -72,6 +72,7 @@ export function vercelDeploymentName(state: WorkspaceState, explicitProjectName?
 
 export function buildVercelDeploymentPayload(state: WorkspaceState, config?: Pick<VercelConfig, "projectName" | "target">): VercelDeploymentPayload {
   const projectName = vercelDeploymentName(state, config?.projectName);
+  const isReactProject = state.project.framework === "react-vite-mantine" || state.files.some((file) => file.path === "src/main.tsx");
   return {
     name: projectName,
     target: config?.target ?? "production",
@@ -80,13 +81,21 @@ export function buildVercelDeploymentPayload(state: WorkspaceState, config?: Pic
       data: Buffer.from(file.content, "utf8").toString("base64"),
       encoding: "base64" as const,
     })),
-    projectSettings: {
-      framework: null,
-      buildCommand: null,
-      outputDirectory: null,
-      installCommand: null,
-      devCommand: null,
-    },
+    projectSettings: isReactProject
+      ? {
+          framework: "vite",
+          buildCommand: "npm run build",
+          outputDirectory: "dist",
+          installCommand: "npm install",
+          devCommand: null,
+        }
+      : {
+          framework: null,
+          buildCommand: null,
+          outputDirectory: null,
+          installCommand: null,
+          devCommand: null,
+        },
   };
 }
 

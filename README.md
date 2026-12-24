@@ -1,15 +1,16 @@
 # Atoms · AI 建站工作台
 
-Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想做的网站，系统生成真实可运行的 HTML / CSS / JavaScript 多文件项目；随后可以继续用中文对话修改、在隔离 iframe 中预览、直接编辑代码与文件、查看静态检查与运行日志、比较并回滚版本，最后把通过检查的版本发布到 Vercel。
+Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想做的网站，系统生成真实可运行的 React + Vite + Mantine 多文件项目；随后可以继续用中文对话修改、在隔离 iframe 中预览、直接编辑代码与文件、查看静态检查与运行日志、比较并回滚版本，最后把通过检查的版本发布到 Vercel。
 
 它不是静态演示页：前端、后端 API、数据持久化、模型适配、版本服务与发布适配器都在同一个可部署的 Next.js 全栈工程内。模型默认不再提供 Mock 兜底，需要先在页面「模型设置」里填写真实模型配置后才能生成网站。
 
 ## 核心功能
 
-- **一句话生成网站**：输入中文需求，选择自动 / 企业官网 / 活动落地页 / 工作台应用，生成多文件静态项目；创建请求立即返回并打开项目工作台，用户的原始需求进入左侧对话，生成步骤同步显示在对话上下文中，可随时「停止生成」。未配置模型时明确提示去设置，不再自动降级到 Mock。
+- **一句话生成网站**：输入中文需求，选择自动 / 企业官网 / 活动落地页 / 工作台应用，生成可构建的 React + Vite + Mantine 多文件项目；创建请求立即返回并打开项目工作台，用户的原始需求进入左侧对话，生成步骤同步显示在对话上下文中，可随时「停止生成」。未配置模型时明确提示去设置，不再自动降级到 Mock。
 - **对话修改**：任务以「分析需求 → 规划文件变更 → 写入文件 → 静态检查」步骤展示，可轮询进度、停止未完成任务；模型失败或输出不合法时任务标记失败，旧项目保持不变。
 - **隔离预览**：右侧 iframe 真实运行生成页面，支持桌面 / 平板 / 手机尺寸切换、新窗口打开、预览内选中元素并回传选择器，供对话做定向修改。
-- **Code / Files**：CodeMirror 6 语法高亮代码编辑、文件树、新建、重命名、删除、未保存提示、保存后自动生成版本并刷新预览。
+- **Code / Files**：CodeMirror 6 语法高亮（含 TSX）代码编辑、按目录层级展开/收起的文件树、新建、重命名、删除、未保存提示、保存后自动生成版本并刷新预览。
+- **可调整工作区**：左侧对话与右侧预览的分隔条支持拖拽、方向键微调和双击恢复默认；把聊天区拉宽，预览仍会自动适配。
 - **模型设置**：`/settings` 可配置 OpenAI 兼容服务或 Vercel AI Gateway 的 API Key、模型名称和接口地址；模型名称提供可搜索的主流模型候选框，也可以直接输入自定义模型 ID；设置保存在服务端，接口只返回是否已配置。
 - **Console**：静态检查结果、预览页运行时错误与 console.error 回传，并可从错误发起 AI 修复指令。
 - **版本**：每次有效 AI 修改或手动保存自动留档，支持查看 Diff、恢复任意可运行版本；回滚前会先备份当前内容。
@@ -21,12 +22,12 @@ Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想�
 
 | 层 | 选型 | 为什么这样选 |
 | --- | --- | --- |
-| 前端 | Next.js 16 App Router、React 19、TypeScript、Tailwind CSS 4、CodeMirror 6、Radix UI（Select / Popover） | 一个工程同时承载页面、API 与 Serverless 函数，直接适配 Vercel；严格 TypeScript 保证前后端共享类型；CodeMirror 提供开源语法高亮编辑；下拉统一使用 MIT 许可的 Radix UI，自带键盘、焦点与读屏语义 |
+| 前端 | Next.js 16 App Router、React 19、TypeScript、Tailwind CSS 4、CodeMirror 6、Radix UI（Select / Popover）、Mantine 9（生成站点的组件库） | 一个工程同时承载页面、API 与 Serverless 函数，直接适配 Vercel；严格 TypeScript 保证前后端共享类型；CodeMirror 提供开源语法高亮编辑；下拉统一使用 MIT 许可的 Radix UI；生成的网站本身是 React 19 + Vite + Mantine 项目 |
 | 后端 | Next.js Route Handlers（Node.js runtime） | 无需单独维护服务；API 层按 `src/lib/http/api.ts` 统一错误映射 |
 | 数据层 | PostgreSQL + Drizzle ORM，生产推荐 Neon；本地提供 JSON 文件存储 | 项目按聚合文档存取，Drizzle 负责建表与迁移；Neon HTTP 驱动适配 Serverless，普通 PostgreSQL 走 `postgres-js` |
 | 模型 | Vercel AI SDK 7（OpenAI 兼容 / Vercel AI Gateway） | 模型只负责结构化规划，文件由确定性模板渲染器落盘并校验；模型失败时任务失败，不回退 Mock |
-| 预览 | iframe sandbox + CSP + 资源内联 + postMessage 桥接 | 不执行任意 Node 进程，不向预览暴露主站 Cookie 或密钥；适合 Serverless 部署 |
-| 发布 | Vercel Deployments API（`/v13/deployments`） | 直接以静态文件 payload 创建部署，Token 只在服务端读取 |
+| 预览 | iframe sandbox + CSP + esbuild 打包 + postMessage 桥接 | React/TSX 在服务端打成单文件 bundle 后放进沙盒 iframe，旧静态项目仍走资源内联；不向预览暴露主站 Cookie 或密钥 |
+| 发布 | Vercel Deployments API（`/v13/deployments`） | React 项目使用 `framework: vite`、`npm run build`、输出 `dist`；直接以文件 payload 创建部署，Token 只在服务端读取 |
 | 测试 | Vitest + Testing Library + jsdom | 覆盖路径校验、模型设置与请求失败、预览转义、服务流程、版本与发布配置 |
 
 ## 架构与目录
@@ -59,12 +60,12 @@ projects/atoms-new/
 │   ├── home/ProjectHome.tsx
 │   ├── ui/                     # Radix UI Select 与可输入 Combobox 的封装
 │   ├── settings/               # 模型设置表单
-│   └── workspace/              # Chat / Preview / Code / Files / Console / Versions / Publish / Header
+│   └── workspace/              # Chat / Preview / Code / Files / Console / Versions / Publish / Header / FileTree
 ├── src/lib/
 │   ├── ai/                     # provider、模型设置、站点蓝图、生成与修改
-│   ├── projects/               # 内容模板、主题、静态检查、服务层、发布服务
+│   ├── projects/               # React 模板、内容数据、文件树、静态检查、服务层、发布服务
 │   ├── db/                     # schema、JSON 存储、Postgres/Neon 存储、owner cookie
-│   ├── runtime/preview.ts      # 资源内联、CSP、iframe 桥接
+│   ├── runtime/                # preview.ts 与 react-bundle.ts（esbuild 打包、CSP、iframe 桥接）
 │   ├── publish/vercel.ts       # Vercel 部署 payload 与 API 客户端
 │   ├── validation/             # 路径校验与 Zod schema
 │   └── types.ts                # 前后端共享类型
@@ -75,7 +76,7 @@ projects/atoms-new/
 
 ### 数据模型
 
-数据以 `WorkspaceState` 聚合文档保存：`project`、`files`、`messages`、`tasks`、`versions`、`deployments`；`projects` 表同时保存 `owner_id`、`revision` 与时间索引，写入时用 `revision` 做乐观并发控制，冲突返回 409 可重试错误。项目当前只支持 `static-html` 这一种运行产物（多文件 HTML/CSS/JS/JSON/SVG 等），这是首版有意的边界。
+数据以 `WorkspaceState` 聚合文档保存：`project`、`files`、`messages`、`tasks`、`versions`、`deployments`；`projects` 表同时保存 `owner_id`、`revision` 与时间索引，写入时用 `revision` 做乐观并发控制，冲突返回 409 可重试错误。新建项目产出 `react-vite-mantine`（React 19 + Vite + Mantine，带 `src/` 与 `src/components/` 目录树）；`framework` 仍保留 `static-html` 以兼容已有项目。预览入口会自动区分：有 `src/main.tsx` 的 React 项目用 esbuild 即时打包，其余项目继续内联旧 HTML/CSS/JS 文件。
 
 ## 本地启动
 
@@ -151,27 +152,27 @@ npm test
 npm run build
 ```
 
-最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 6 个文件 65 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
+最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 7 个文件 70 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
 
 ## 安全边界
 
 - **路径校验**：所有写入路径必须为项目内相对路径，禁止 `..`、绝对路径、`.env*`、`.git`、`node_modules`、`package-lock.json`、中文路径与二进制可执行扩展名；限制单文件 512KB、总大小 2MB、最多 120 个文件，并要求必须存在 `index.html`。
 - **AI 输出校验**：模型只返回结构化计划，服务端统一校验路径、内容、文件数量、总大小以及静态检查结果后才落盘；AI 不能删除 `index.html`，校验失败时原项目与版本保持不变。
 - **预览隔离**：iframe 使用 `sandbox="allow-scripts allow-forms allow-popups allow-modals"`，**不包含 `allow-same-origin`**，因此预览页面无法读取主站 Cookie、localStorage 或父页面 DOM；响应带 `Content-Security-Policy`（`default-src 'none'`、`connect-src 'none'`、`frame-ancestors 'self'` 等），并禁用远程脚本、`eval`、`new Function`、`document.write` 和外部 `fetch`。
-- **资源内联**：构建预览文档时将 CSS / JS 内联，转义脚本与样式中的关闭标签，防止 `</script>` 等内容逃逸；SVG 图片转 data URL。
+- **资源内联**：旧静态项目构建预览文档时将 CSS / JS 内联，转义脚本与样式中的关闭标签，防止 `</script>` 等内容逃逸；SVG 图片转 data URL。React 项目由服务端 esbuild 将 `src/main.tsx` 打成 IIFE，只允许导入项目内文件和已安装的 npm 包，再把 bundle 内联到沙盒 iframe；打包不执行生成的代码。
 - **发布边界**：`VERCEL_TOKEN` 只在服务端读取，不会出现在前端 bundle、状态接口或错误信息中；Vercel 返回的错误消息会对 `Bearer` Token 脱敏。
 - **模型密钥边界**：模型 API Key 只在服务端读取，页面设置写入受忽略的本地 JSON 文件（权限 600），`/api/settings/model` 只返回是否已配置等元信息；页面设置是实例级全局配置，当前没有多用户访问控制。
-- **不承诺任意代码执行安全**：当前预览与静态检查面向确定性生成的静态站点，不是生产级任意不受信任代码沙箱；如未来需要运行用户自由编写的 Node / React 工程，应接入 Vercel Sandbox 等隔离执行服务并单独威胁建模。普通 Vercel Serverless 函数不适合执行任意用户代码。
+- **不承诺任意代码执行安全**：当前预览只针对受控模板生成并可在 Code 中编辑的 React/TSX 文件做 esbuild 打包，静态检查是语法级兜底，不是生产级任意不受信任代码沙箱；如未来需要运行用户自由编写的 Node 工程或任意包，应接入 Vercel Sandbox 等隔离执行服务并单独威胁建模。
 
 ## 已知限制
 
 - 新建项目的模型生成和对话修改都使用 Next.js `after()` 异步执行，属于 **best-effort**；项目当前没有 Redis / 持久任务队列，进程中断可能留下未完成任务，刷新后可继续查看但不会自动重试。生产级高可靠任务应改为持久队列。
 - 导出仅支持项目 JSON 与内联单文件 HTML，**暂不支持 ZIP**。
-- 首版只生成 `static-html` 多文件站点，不支持 React / Vue / Next.js 等框架项目、自定义域名、GitHub 导出、多 Agent 赛马、账号登录或团队协作。
+- 新项目目前只生成 React 19 + Vite + Mantine 项目，旧 `static-html` 项目仍可预览；不支持 Vue / Next.js（SSR）项目、自定义域名、GitHub 导出、多 Agent 赛马、账号登录或团队协作。
 - PostgreSQL / Neon 存储实现与迁移脚本已提供，但当前开发环境没有真实数据库实例，**尚未做过真实数据库集成验证**；Vercel 发布只用 stub fetch 测试了配置与 payload，**尚未调用真实 Vercel API 验证**。
 - `after()` 任务没有自动重试与幂等队列；仅支持一个浏览器访客维度的 Cookie 隔离，不等价于正式账号体系。
-- 预览只内联项目内相对路径的 CSS / JS / SVG，远程字体、远程图片、外部脚本和外部接口按 CSP 被禁止或需要后续扩展。
-- 模型设置当前是单实例本地文件；多实例部署时各实例不会共享设置，请改用环境变量。模型调用尚未在本轮用真实密钥实测。
+- React 预览不安装新依赖、不从外部拉取资源：只能使用已安装的 React、Mantine、lucide-react 等包，项目内相对路径导入会经过目录守卫；远程字体、远程图片、外部脚本和外部接口按 CSP 被禁止。
+- 模型设置当前是单实例本地文件；多实例部署时各实例不会共享设置，请改用环境变量。模型调用已用实际配置验证生成；模型偶尔返回不匹配 schema 的结构化结果时，任务会失败并可在对话中重试。
 
 ## 代码质量与错误处理
 

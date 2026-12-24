@@ -37,7 +37,7 @@ export interface Project {
   prompt: string;
   projectType: ProjectType;
   status: ProjectStatus;
-  framework: "static-html";
+  framework: "static-html" | "react-vite-mantine";
   currentVersionId: string | null;
   revision: number;
   publishedUrl: string | null;

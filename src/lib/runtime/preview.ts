@@ -1,3 +1,11 @@
+import {
+  bundleReactPreview,
+  getCachedReactPreview,
+  isReactProject,
+  reactPreviewCacheKey,
+  setCachedReactPreview,
+} from "./react-bundle";
+
 const PREVIEW_CSP = [
   "default-src 'none'",
   "style-src 'unsafe-inline'",
@@ -125,14 +133,69 @@ export function buildPreviewDocument(files: Array<{ path: string; content: strin
   if (!index) {
     return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>无法预览</title></head><body style="font-family:system-ui;padding:40px;background:#faf9f6;color:#27231e"><h2>缺少 index.html</h2><p>请先在 Files 中创建入口文件。</p></body></html>`;
   }
+  return injectPreviewEnvironment(inlineAssets(index.content, files));
+}
+
+/**
+ * 在已有页面文档上注入 CSP 与选区桥接脚本。
+ * React bundle 的源码里可能包含 </body> 字符串，所以这里必须以最后一个
+ * 真实 closing tag 为锚点，避免把桥接脚本插入到内联 JS 的字符串中。
+ */
+function injectPreviewEnvironment(html: string): string {
+  let result = html;
   const csp = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}">`;
-  let html = inlineAssets(index.content, files);
-  if (/<head[^>]*>/i.test(html)) html = html.replace(/<head([^>]*)>/i, `<head$1>\n  ${csp}`);
-  else html = `${csp}\n${html}`;
+  if (/<head[^>]*>/i.test(result)) result = result.replace(/<head([^>]*)>/i, `<head$1>\n  ${csp}`);
+  else result = `${csp}\n${result}`;
   const bridge = `<script data-atoms-bridge="true">\n${BRIDGE_SCRIPT}\n</script>`;
-  if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, `${bridge}\n</body>`);
-  else html += bridge;
-  return html;
+  const bodyClose = result.toLowerCase().lastIndexOf("</body>");
+  if (bodyClose !== -1) result = `${result.slice(0, bodyClose)}${bridge}\n${result.slice(bodyClose)}`;
+  else result += bridge;
+  return result;
+}
+
+function previewErrorDocument(message: string): string {
+  const safe = message
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .slice(0, 1600);
+  return buildPreviewDocument([{
+    path: "index.html",
+    content: `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>React 预览编译失败</title></head><body style="font-family:system-ui;padding:32px;background:#faf9f6;color:#27231e"><h2>React 预览编译失败</h2><p>请查看代码中的 TSX、import 或组件用法并修复后刷新。</p><pre style="white-space:pre-wrap;font-size:12px;line-height:1.7;color:#8f3730">${safe}</pre></body></html>`,
+  }]);
+}
+
+/**
+ * React 项目先在服务端用 esbuild 打包成单文件 bundle，再放进沙盒预览；
+ * 旧的 static-html 项目继续使用原来的 HTML 内联逻辑，保持向后兼容。
+ */
+export async function buildLivePreviewDocument(files: Array<{ path: string; content: string }>): Promise<string> {
+  if (!isReactProject(files)) return buildPreviewDocument(files);
+  const index = files.find((file) => file.path === "index.html");
+  if (!index) return buildPreviewDocument(files);
+
+  const key = reactPreviewCacheKey(files);
+  const cached = getCachedReactPreview(key);
+  if (cached) return cached;
+
+  try {
+    const bundle = await bundleReactPreview(files);
+    let html = index.content
+      .replace(/<script[^>]*\btype=["']module["'][^>]*\bsrc=["']\.?\/?src\/main\.tsx["'][^>]*>\s*<\/script>/i, "")
+      .replace(/<script[^>]*\bsrc=["']\.?\/?src\/main\.tsx["'][^>]*\btype=["']module["'][^>]*>\s*<\/script>/i, "");
+    const styleTag = `<style data-atoms-react-bundle="true">\n${escapeClosingTag(bundle.css, "style")}\n</style>`;
+    const scriptTag = `<script data-atoms-react-bundle="true">\n${escapeClosingTag(bundle.js, "script")}\n</script>`;
+    if (/<\/head>/i.test(html)) html = html.replace(/<\/head>/i, `${styleTag}\n</head>`);
+    else html = styleTag + html;
+    if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, `${scriptTag}\n</body>`);
+    else html += scriptTag;
+    const document = injectPreviewEnvironment(html);
+    setCachedReactPreview(key, document);
+    return document;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "未知打包错误";
+    return previewErrorDocument(message);
+  }
 }
 
 export function previewHeaders(): HeadersInit {

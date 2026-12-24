@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { getOrCreateOwner } from "@/lib/db/owner";
 import { errorResponse } from "@/lib/http/api";
 import { loadWorkspace } from "@/lib/projects/service";
-import { buildPreviewDocument } from "@/lib/runtime/preview";
+import { buildLivePreviewDocument } from "@/lib/runtime/preview";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const format = request.nextUrl.searchParams.get("format");
 
     if (format === "html") {
-      return new Response(buildPreviewDocument(state.files), {
+      return new Response(await buildLivePreviewDocument(state.files), {
         status: 200,
         headers: {
           "Content-Type": "text/html; charset=utf-8",
