@@ -21,7 +21,7 @@ Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想�
 
 | 层 | 选型 | 为什么这样选 |
 | --- | --- | --- |
-| 前端 | Next.js 16 App Router、React 19、TypeScript、Tailwind CSS 4、CodeMirror 6 | 一个工程同时承载页面、API 与 Serverless 函数，直接适配 Vercel；严格 TypeScript 保证前后端共享类型；CodeMirror 提供开源语法高亮编辑 |
+| 前端 | Next.js 16 App Router、React 19、TypeScript、Tailwind CSS 4、CodeMirror 6、Radix UI Select | 一个工程同时承载页面、API 与 Serverless 函数，直接适配 Vercel；严格 TypeScript 保证前后端共享类型；CodeMirror 提供开源语法高亮编辑；下拉统一使用 MIT 许可的 Radix UI Select，自带键盘、焦点与读屏语义 |
 | 后端 | Next.js Route Handlers（Node.js runtime） | 无需单独维护服务；API 层按 `src/lib/http/api.ts` 统一错误映射 |
 | 数据层 | PostgreSQL + Drizzle ORM，生产推荐 Neon；本地提供 JSON 文件存储 | 项目按聚合文档存取，Drizzle 负责建表与迁移；Neon HTTP 驱动适配 Serverless，普通 PostgreSQL 走 `postgres-js` |
 | 模型 | Vercel AI SDK 7（OpenAI 兼容 / Vercel AI Gateway） | 模型只负责结构化规划，文件由确定性模板渲染器落盘并校验；模型失败时任务失败，不回退 Mock |
@@ -57,6 +57,7 @@ projects/atoms-new/
 │   └── api/                    # projects / files / messages / versions / publish / settings / status 等
 ├── src/components/
 │   ├── home/ProjectHome.tsx
+│   ├── ui/select.tsx           # Radix UI Select 的统一封装
 │   ├── settings/               # 模型设置表单
 │   └── workspace/              # Chat / Preview / Code / Files / Console / Versions / Publish / Header
 ├── src/lib/

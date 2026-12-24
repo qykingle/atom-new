@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import type { ProjectSummary, ProjectType } from "@/lib/types";
 import { ApiRequestError, apiRequest, formatRelativeTime } from "@/lib/client/api";
+import { Select } from "@/components/ui/select";
 
 interface SystemStatus {
   storage: {
@@ -54,6 +55,13 @@ const PROJECT_TYPE_LABELS: Record<ProjectType, string> = {
   landing_page: "活动落地页",
   web_app: "工作台应用",
 };
+
+const PROJECT_TYPE_OPTIONS: Array<{ value: ProjectType | "auto"; label: string }> = [
+  { value: "auto", label: "自动判断" },
+  { value: "company_site", label: "企业官网" },
+  { value: "landing_page", label: "活动落地页" },
+  { value: "web_app", label: "工作台应用" },
+];
 
 export function ProjectHome() {
   const router = useRouter();
@@ -160,13 +168,6 @@ export function ProjectHome() {
               <Home className="h-4 w-4" strokeWidth={1.8} />
               首页
             </Link>
-            <Link
-              href="/settings"
-              className="mt-0.5 flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-[#6d685f] transition hover:bg-white/70 hover:text-[#1d1b17]"
-            >
-              <Settings2 className="h-4 w-4" strokeWidth={1.8} />
-              模型设置
-            </Link>
           </nav>
 
           <div className="mt-6 flex min-h-0 flex-1 flex-col px-3">
@@ -200,7 +201,7 @@ export function ProjectHome() {
             <Link href="/settings" className="flex items-center gap-2.5 rounded-xl px-2 py-2 transition hover:bg-white/70">
               <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${modelConfigured ? "bg-[#4e8965]" : "bg-[#c07c3e]"}`} />
               <span className="min-w-0 flex-1">
-                <span className="block text-[10px] text-[#8a8478]">当前模型</span>
+                <span className="block text-[10px] text-[#8a8478]">模型设置</span>
                 <span className="block truncate text-[12px] font-medium text-[#403a32]">
                   {!status ? "正在检测…" : modelConfigured ? (status.ai.model ?? status.ai.label) : "尚未配置"}
                 </span>
@@ -273,17 +274,13 @@ export function ProjectHome() {
                 />
 
                 <div className="flex flex-wrap items-center gap-2 border-t border-[#efede6] px-1 pt-2.5">
-                  <select
+                  <Select
                     value={projectType}
-                    onChange={(event) => setProjectType(event.target.value as ProjectType | "auto")}
-                    aria-label="网站类型"
-                    className="-ml-1 h-8 max-w-[128px] cursor-pointer rounded-lg border-0 bg-transparent px-2 text-[12px] text-[#716b61] outline-none hover:bg-[#f7f4ee] focus:bg-[#f7f4ee]"
-                  >
-                    <option value="auto">自动判断</option>
-                    <option value="company_site">企业官网</option>
-                    <option value="landing_page">活动落地页</option>
-                    <option value="web_app">工作台应用</option>
-                  </select>
+                    onValueChange={(value) => setProjectType(value as ProjectType | "auto")}
+                    options={PROJECT_TYPE_OPTIONS}
+                    ariaLabel="网站类型"
+                    className="-ml-1 h-8 max-w-[140px] border-0 bg-transparent px-2 text-[12px] text-[#716b61] hover:bg-[#f7f4ee] data-[state=open]:bg-[#f7f4ee]"
+                  />
                   <input
                     value={name}
                     onChange={(event) => setName(event.target.value)}

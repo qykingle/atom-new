@@ -19,6 +19,7 @@ import type { Deployment, WorkspaceState } from "@/lib/types";
 import type { SystemStatus } from "@/lib/client/workspace";
 import { isTaskActive } from "@/lib/client/workspace";
 import { ApiRequestError, apiRequest, formatDateTime, formatRelativeTime } from "@/lib/client/api";
+import { Select } from "@/components/ui/select";
 
 interface PublishPanelProps {
   projectId: string;
@@ -42,6 +43,8 @@ const DEPLOYMENT_STYLES: Record<Deployment["status"], string> = {
   ready: "border-[#c7ddcf] bg-[#f2f9f5] text-[#347157]",
   error: "border-[#e7bdb5] bg-[#fff3f0] text-[#a33c30]",
 };
+
+const CURRENT_VERSION_VALUE = "__current_workspace__";
 
 function absoluteUrl(value: string | null): string | null {
   if (!value) return null;
@@ -70,6 +73,17 @@ export function PublishPanel({
   const versions = useMemo(
     () => [...state.versions].sort((a, b) => b.number - a.number),
     [state.versions],
+  );
+  const versionOptions = useMemo(
+    () => [
+      { value: CURRENT_VERSION_VALUE, label: `当前工作区文件（${state.files.length} 个文件）` },
+      ...versions.map((version) => ({
+        value: version.id,
+        label: `#${version.number} · ${version.name}${version.isRunnable ? "" : "（不可运行）"}`,
+        disabled: !version.isRunnable,
+      })),
+    ],
+    [state.files.length, versions],
   );
   const publishedUrl = absoluteUrl(state.project.publishedUrl);
   const taskRunning = state.tasks.some((task) => isTaskActive(task.status));
@@ -235,23 +249,18 @@ VERCEL_DEPLOY_TARGET=可选，production 或 preview`}
         <section className="rounded-xl border border-[#e1d8cb] bg-[#fffdf9] p-4">
           <h2 className="text-xs font-semibold text-[#3a3128]">发起一次新发布</h2>
           <div className="mt-3 flex flex-wrap items-end gap-2.5">
-            <label className="min-w-[220px] flex-1">
+            <div className="min-w-[220px] flex-1">
               <span className="mb-1.5 block text-[10px] font-medium text-[#7f7568]">选择要发布的版本</span>
-              <select
-                value={versionId}
-                onChange={(event) => setVersionId(event.target.value)}
+              <Select
+                value={versionId || CURRENT_VERSION_VALUE}
+                onValueChange={(value) => setVersionId(value === CURRENT_VERSION_VALUE ? "" : value)}
+                options={versionOptions}
+                ariaLabel="选择要发布的版本"
                 disabled={publishing || !configured}
-                className="h-9 w-full rounded-lg border border-[#ddd2c3] bg-white px-2.5 text-xs text-[#3d342c] outline-none focus:border-[#b98e66] disabled:bg-[#f3efe9]"
-              >
-                <option value="">当前工作区文件（{state.files.length} 个文件）</option>
-                {versions.map((version) => (
-                  <option key={version.id} value={version.id} disabled={!version.isRunnable}>
-                    #{version.number} · {version.name}
-                    {version.isRunnable ? "" : "（不可运行）"}
-                  </option>
-                ))}
-              </select>
-            </label>
+                className="h-9 w-full border border-[#ddd2c3] bg-white px-2.5 text-xs text-[#3d342c] hover:border-[#c7b49d] disabled:bg-[#f3efe9]"
+                contentClassName="w-[min(420px,var(--radix-select-content-available-width))]"
+              />
+            </div>
             <button
               type="button"
               onClick={() => void publish()}

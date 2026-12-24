@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { Project, SelectedElement } from "@/lib/types";
 import type { PreviewIssue } from "@/lib/client/workspace";
+import { Select } from "@/components/ui/select";
 
 type Device = "desktop" | "tablet" | "mobile";
 
@@ -40,6 +41,7 @@ const DEVICES: Array<{ id: Device; label: string; icon: typeof Monitor; width: n
 ];
 
 const ZOOMS = [0.5, 0.75, 1, 1.25];
+const ZOOM_OPTIONS = ZOOMS.map((value) => ({ value: String(value), label: `${Math.round(value * 100)}%` }));
 
 export function PreviewPanel({
   projectId,
@@ -111,18 +113,13 @@ export function PreviewPanel({
             ))}
           </div>
 
-          <select
-            value={zoom}
-            onChange={(event) => setZoom(Number(event.target.value))}
-            className="h-8 rounded-lg border border-[#e0d6c8] bg-[#faf7f2] px-2 text-[11px] text-[#6a6054] outline-none focus:border-[#bd9a79]"
-            aria-label="预览缩放"
-          >
-            {ZOOMS.map((value) => (
-              <option key={value} value={value}>
-                {Math.round(value * 100)}%
-              </option>
-            ))}
-          </select>
+          <Select
+            value={String(zoom)}
+            onValueChange={(value) => setZoom(Number(value))}
+            options={ZOOM_OPTIONS}
+            ariaLabel="预览缩放"
+            className="h-8 w-[74px] border border-[#e0d6c8] bg-[#faf7f2] px-2 text-[11px] text-[#6a6054] hover:border-[#cdbba5]"
+          />
 
           <button
             type="button"
