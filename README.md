@@ -1,0 +1,170 @@
+# Atoms · AI 建站工作台
+
+Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想做的网站，系统生成真实可运行的 HTML / CSS / JavaScript 多文件项目；随后可以继续用中文对话修改、在隔离 iframe 中预览、直接编辑代码与文件、查看静态检查与运行日志、比较并回滚版本，最后把通过检查的版本发布到 Vercel。
+
+它不是静态演示页：前端、后端 API、数据持久化、模型适配、版本服务与发布适配器都在同一个可部署的 Next.js 全栈工程内，默认提供无需 API Key 的确定性 Mock 引擎，也能在配置模型密钥和数据库后作为真实在线服务运行。
+
+## 核心功能
+
+- **一句话生成网站**：输入中文需求，选择自动 / 企业官网 / 活动落地页 / 工作台应用，生成多文件静态项目；无 Key 时自动使用 Mock 引擎。
+- **对话修改**：任务以「分析需求 → 规划文件变更 → 写入文件 → 静态检查」步骤展示，可轮询进度、停止未完成任务；模型失败或输出不合法时自动回退确定性修改器，旧项目保持不变。
+- **隔离预览**：右侧 iframe 真实运行生成页面，支持桌面 / 平板 / 手机尺寸切换、新窗口打开、预览内选中元素并回传选择器，供对话做定向修改。
+- **Code / Files**：文件树、内容查看与编辑、新建、重命名、删除、未保存提示、保存后自动生成版本并刷新预览。
+- **Console**：静态检查结果、预览页运行时错误与 console.error 回传，并可从错误发起 AI 修复指令。
+- **版本**：每次有效 AI 修改或手动保存自动留档，支持查看 Diff、恢复任意可运行版本；回滚前会先备份当前内容。
+- **导出**：下载项目 JSON（含文件、版本与部署元数据），或导出内联单文件 HTML。
+- **Vercel 发布**：顶部状态区展示存储、模型和发布配置；配置服务端 `VERCEL_TOKEN` 后可触发部署并轮询状态，未配置时返回明确的配置错误。
+- **最近项目**：首页展示当前浏览器访客的最近项目，支持创建与删除；服务端用 HttpOnly Cookie 做访客级数据隔离。
+
+## 技术选型与理由
+
+| 层 | 选型 | 为什么这样选 |
+| --- | --- | --- |
+| 前端 | Next.js 16 App Router、React 19、TypeScript、Tailwind CSS 4 | 一个工程同时承载页面、API 与 Serverless 函数，直接适配 Vercel；严格 TypeScript 保证前后端共享类型 |
+| 后端 | Next.js Route Handlers（Node.js runtime） | 无需单独维护服务；API 层按 `src/lib/http/api.ts` 统一错误映射 |
+| 数据层 | PostgreSQL + Drizzle ORM，生产推荐 Neon；本地提供 JSON 文件存储 | 项目按聚合文档存取，Drizzle 负责建表与迁移；Neon HTTP 驱动适配 Serverless，普通 PostgreSQL 走 `postgres-js` |
+| 模型 | Vercel AI SDK 7（OpenAI 兼容 / Vercel AI Gateway），Mock 确定性引擎 | 模型只负责结构化规划，文件由确定性渲染器落盘并校验；无 Key 或模型失败仍可完整走通闭环 |
+| 预览 | iframe sandbox + CSP + 资源内联 + postMessage 桥接 | 不执行任意 Node 进程，不向预览暴露主站 Cookie 或密钥；适合 Serverless 部署 |
+| 发布 | Vercel Deployments API（`/v13/deployments`） | 直接以静态文件 payload 创建部署，Token 只在服务端读取 |
+| 测试 | Vitest + Testing Library + jsdom | 覆盖路径校验、AI 回退、预览转义、服务流程、版本与发布配置 |
+
+## 架构与目录
+
+```text
+浏览器（Next.js 页面 / 工作台组件）
+        │  same-origin fetch + HttpOnly owner cookie
+        ▼
+Next.js Route Handlers（/api/*）
+        ├── ProjectService：创建、文件操作、版本、回滚、AI 计划落盘
+        ├── ChatService：排队、步骤推进、取消、失败兜底
+        ├── PublishService：发布前快照、Vercel 创建与状态刷新
+        └── StatusService：存储 / 模型 / 发布配置状态
+        ▼
+WorkspaceStore 接口
+        ├── FileWorkspaceStore（本地 JSON，原子写入 + 串行队列 + 乐观锁）
+        └── PostgresWorkspaceStore（Neon HTTP / postgres-js，revision 乐观锁）
+        ▼
+AI Provider（mock / OpenAI / AI Gateway） + Vercel API
+```
+
+```text
+projects/atoms-new/
+├── src/app/                    # 页面与 14 组 API 路由
+│   ├── page.tsx                # 首页：创建项目与最近项目
+│   ├── projects/[id]/page.tsx  # 项目工作台入口
+│   └── api/                    # projects / files / messages / versions / publish / status 等
+├── src/components/
+│   ├── home/ProjectHome.tsx
+│   └── workspace/              # Chat / Preview / Code / Files / Console / Versions / Publish / Header
+├── src/lib/
+│   ├── ai/                     # provider、站点蓝图、生成与修改
+│   ├── projects/               # 内容模板、主题、修改器、静态检查、服务层、发布服务
+│   ├── db/                     # schema、JSON 存储、Postgres/Neon 存储、owner cookie
+│   ├── runtime/preview.ts      # 资源内联、CSP、iframe 桥接
+│   ├── publish/vercel.ts       # Vercel 部署 payload 与 API 客户端
+│   ├── validation/             # 路径校验与 Zod schema
+│   └── types.ts                # 前后端共享类型
+├── tests/                      # Vitest 单元与流程测试
+├── drizzle/                    # Drizzle 迁移文件
+└── .env.example                # 环境变量样例
+```
+
+### 数据模型
+
+数据以 `WorkspaceState` 聚合文档保存：`project`、`files`、`messages`、`tasks`、`versions`、`deployments`；`projects` 表同时保存 `owner_id`、`revision` 与时间索引，写入时用 `revision` 做乐观并发控制，冲突返回 409 可重试错误。项目当前只支持 `static-html` 这一种运行产物（多文件 HTML/CSS/JS/JSON/SVG 等），这是首版有意的边界。
+
+## 本地启动
+
+要求 Node.js 22+（开发环境使用 Node 22.23、npm 10.9）。
+
+```bash
+cp .env.example .env.local   # 可选；不填也能以 Mock + 本地 JSON 运行
+npm install
+npm run dev
+```
+
+打开 <http://localhost:3000>。本地默认数据写入 `.data/atoms-workspace.json`（已加入 `.gitignore`），可用 `ATOMS_LOCAL_DATA_FILE` 指定其他位置。需要重置本地数据时，停止服务后删除该 JSON 文件即可。
+
+## 环境变量
+
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `DATABASE_URL` | Vercel 部署必填 | PostgreSQL 连接串；本地不填时使用 JSON 文件存储 |
+| `DB_DRIVER` | 否 | 填 `postgres-js` 可强制普通驱动；`neon.tech` / `neon.build` 默认走 Neon HTTP 驱动 |
+| `ATOMS_LOCAL_DATA_FILE` | 否 | 仅本地 JSON 模式，自定义持久化文件路径 |
+| `NEXT_PUBLIC_APP_URL` | 否 | 应用外部访问地址，用于部署元信息 |
+| `OPENAI_API_KEY` | 否 | OpenAI 或兼容服务的密钥；不填自动使用 Mock |
+| `OPENAI_MODEL` | 否 | 默认 `gpt-4.1-mini` |
+| `OPENAI_BASE_URL` | 否 | 兼容 OpenAI 协议的自建服务地址 |
+| `AI_GATEWAY_API_KEY` | 否 | Vercel AI Gateway 密钥；也可用平台注入的 `VERCEL_OIDC_TOKEN` |
+| `AI_GATEWAY_MODEL` | 否 | 默认 `openai/gpt-4.1-mini` |
+| `VERCEL_TOKEN` | 否 | 发布生成站点到 Vercel 的 Access Token，只在服务端读取 |
+| `VERCEL_TEAM_ID` | 否 | Vercel 团队 ID |
+| `VERCEL_PROJECT_NAME` | 否 | 发布项目名的固定前缀，未填按项目名与项目 ID 哈希生成 |
+| `VERCEL_DEPLOY_TARGET` | 否 | `production`（默认）或 `preview` |
+
+模型选择优先级：显式 `openai` / `gateway` / `mock` 请求；`auto` 模式下优先 OpenAI，其次 AI Gateway，最后 Mock。显式请求真实模型但缺少密钥、请求失败或输出不合法时会自动回退 Mock，并在任务摘要与回复中说明原因，不会污染原项目。
+
+## 数据库与迁移
+
+生产环境推荐 Neon（Vercel Marketplace 可直接创建并注入 `DATABASE_URL`）。迁移文件已提交在 `drizzle/0000_past_firedrake.sql`：
+
+```bash
+# 对 DATABASE_URL 指向的数据库应用迁移
+DATABASE_URL="postgresql://..." npm run db:migrate
+
+# 修改 src/lib/db/schema.ts 后生成新迁移
+npm run db:generate
+```
+
+未配置 `DATABASE_URL` 且运行在 Vercel（`VERCEL=1`）时，项目列表与所有项目接口会返回 503 和明确的配置提示，不会静默落到不可持久化的本地文件。
+
+## 部署本项目到 Vercel
+
+1. 把本工程作为 Git 仓库推送到 GitHub / GitLab，在 Vercel 中 **Add New → Project** 导入；Root Directory 设为 `projects/atoms-new`（如果以 Atlas 大仓整体导入）。
+2. 在 Storage 中创建 Neon 数据库并注入 `DATABASE_URL`；在 Project Settings → Build & Development Settings 中确认 Build Command 使用 `npm run build`（仓库不依赖额外的 `vercel.json`）。
+3. 按需配置 `OPENAI_API_KEY` 或 `AI_GATEWAY_API_KEY`，以及发布用 `VERCEL_TOKEN` / `VERCEL_TEAM_ID` / `VERCEL_PROJECT_NAME` 到 Project Environment Variables（只选服务端变量，不要加 `NEXT_PUBLIC_`）。
+4. 部署后访问 `/api/status`，确认 `storage.mode = "postgres"`、`storage.configured = true`，模型与发布状态符合预期。
+5. 首次使用前执行一次数据库迁移（本地或 CI 中对生产 `DATABASE_URL` 执行 `npm run db:migrate`）。
+
+> 注意：`projects/atoms-new` 是独立 Next.js 工程。若以 Atlas 大仓根目录导入 Vercel，需要在 Vercel 控制台明确设置 Root Directory，或把该工程单独建库；两种方式都需要让构建命令找到 `package.json`。
+
+## 验证
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+
+最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 5 个文件 66 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。
+
+## 安全边界
+
+- **路径校验**：所有写入路径必须为项目内相对路径，禁止 `..`、绝对路径、`.env*`、`.git`、`node_modules`、`package-lock.json`、中文路径与二进制可执行扩展名；限制单文件 512KB、总大小 2MB、最多 120 个文件，并要求必须存在 `index.html`。
+- **AI 输出校验**：模型只返回结构化计划，服务端统一校验路径、内容、文件数量、总大小以及静态检查结果后才落盘；AI 不能删除 `index.html`，校验失败时原项目与版本保持不变。
+- **预览隔离**：iframe 使用 `sandbox="allow-scripts allow-forms allow-popups allow-modals"`，**不包含 `allow-same-origin`**，因此预览页面无法读取主站 Cookie、localStorage 或父页面 DOM；响应带 `Content-Security-Policy`（`default-src 'none'`、`connect-src 'none'`、`frame-ancestors 'self'` 等），并禁用远程脚本、`eval`、`new Function`、`document.write` 和外部 `fetch`。
+- **资源内联**：构建预览文档时将 CSS / JS 内联，转义脚本与样式中的关闭标签，防止 `</script>` 等内容逃逸；SVG 图片转 data URL。
+- **发布边界**：`VERCEL_TOKEN` 只在服务端读取，不会出现在前端 bundle、状态接口或错误信息中；Vercel 返回的错误消息会对 `Bearer` Token 脱敏。
+- **不承诺任意代码执行安全**：当前预览与静态检查面向确定性生成的静态站点，不是生产级任意不受信任代码沙箱；如未来需要运行用户自由编写的 Node / React 工程，应接入 Vercel Sandbox 等隔离执行服务并单独威胁建模。普通 Vercel Serverless 函数不适合执行任意用户代码。
+
+## 已知限制
+
+- 对话修改的异步执行使用 Next.js `after()`，属于 **best-effort**；项目当前没有 Redis / 持久任务队列，进程中断可能留下未完成任务，刷新后可继续查看但不会自动重试。生产级高可靠任务应改为持久队列。
+- 导出仅支持项目 JSON 与内联单文件 HTML，**暂不支持 ZIP**。
+- 首版只生成 `static-html` 多文件站点，不支持 React / Vue / Next.js 等框架项目、自定义域名、GitHub 导出、多 Agent 赛马、账号登录或团队协作。
+- PostgreSQL / Neon 存储实现与迁移脚本已提供，但当前开发环境没有真实数据库实例，**尚未做过真实数据库集成验证**；Vercel 发布也只用 Mock 测试了配置与 payload，**尚未调用真实 Vercel API 验证**。
+- `after()` 任务没有自动重试与幂等队列；仅支持一个浏览器访客维度的 Cookie 隔离，不等价于正式账号体系。
+- 预览只内联项目内相对路径的 CSS / JS / SVG，远程字体、远程图片、外部脚本和外部接口按 CSP 被禁止或需要后续扩展。
+
+## 代码质量与错误处理
+
+- 所有 API 输入通过 Zod 校验，错误统一返回 `{ error, details? }`，路径错误 400、未授权/不存在 404、并发冲突 409、存储未配置 503、发布未配置 503、Vercel 上游错误 502。
+- 文件存储采用临时文件 + rename 原子写入，并对同进程写操作串行化；PostgreSQL 使用 `revision` 乐观锁。
+- 修改任务在写入文件前重新加载并检查取消状态；任一校验失败会把任务标记 failed 并向对话追加中文说明，不覆盖现有文件。
+- 最近项目按 `ownerId` 过滤，跨访客读取返回 404；API 响应中的公开项目对象不包含内部 `ownerId`。
+
+## 许可
+
+内部项目初始版本，未声明对外开源许可。

@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+:root {
+  --paper: #f7f4ee;
+  --paper-strong: #f0ebe1;
+  --surface: #fffdf9;
+  --ink: #211d17;
+  --muted: #746d62;
+  --line: #e2d9ca;
+  --accent: #9b5b2f;
+  --accent-strong: #7c4520;
+  --accent-soft: #f3e5d7;
+  --success: #2f7d57;
+  --danger: #b74336;
+  --warning: #a96c1d;
+}
+
+@theme inline {
+  --color-background: var(--paper);
+  --color-foreground: var(--ink);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+body {
+  min-height: 100%;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+::selection {
+  background: #e8cfb6;
+}
+
+.atoms-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #cfc4b4 transparent;
+}
+
+.atoms-scrollbar::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.atoms-scrollbar::-webkit-scrollbar-thumb {
+  background: #cfc4b4;
+  border-radius: 999px;
+}
+
+.atoms-grid-bg {
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(rgba(123, 104, 80, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(123, 104, 80, 0.055) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.atoms-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(330px, 390px) minmax(0, 1fr);
+}
+
+@media (max-width: 980px) {
+  .atoms-workspace-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(360px, 44vh) minmax(520px, 1fr);
+  }
+}
+
+@keyframes atoms-fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.atoms-fade-up {
+  animation: atoms-fade-up 0.28s ease-out both;
+}
+
+.atoms-shimmer {
+  background: linear-gradient(100deg, #ece5da 20%, #f7f3ec 40%, #ece5da 60%);
+  background-size: 200% 100%;
+  animation: atoms-shimmer 1.4s linear infinite;
+}
+
+@keyframes atoms-shimmer {
+  to { background-position-x: -200%; }
+}

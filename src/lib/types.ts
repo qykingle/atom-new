@@ -1,0 +1,179 @@
+export type ProjectType = "company_site" | "landing_page" | "web_app";
+
+export type ProjectStatus = "draft" | "ready" | "error";
+
+export type FileSource = "ai" | "user" | "system";
+
+export type TaskStatus =
+  | "queued"
+  | "analyzing"
+  | "planning"
+  | "writing"
+  | "running"
+  | "rendering"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "needs_confirmation";
+
+export type ProviderName = "mock" | "openai" | "gateway";
+
+export type TaskStepStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
+
+export interface TaskStep {
+  id: string;
+  label: string;
+  detail?: string;
+  status: TaskStepStatus;
+  startedAt?: string;
+  completedAt?: string;
+}
+
+export interface Project {
+  id: string;
+  ownerId: string;
+  name: string;
+  description: string;
+  prompt: string;
+  projectType: ProjectType;
+  status: ProjectStatus;
+  framework: "static-html";
+  currentVersionId: string | null;
+  revision: number;
+  publishedUrl: string | null;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** API 响应中的项目对象：保留共享业务字段，但不向浏览器暴露内部访客标识。 */
+export type PublicProject = Omit<Project, "ownerId">;
+
+export interface ProjectFile {
+  path: string;
+  content: string;
+  language: string;
+  source: FileSource;
+  updatedAt: string;
+}
+
+export type MessageRole = "user" | "assistant" | "system";
+
+export interface MessageMetadata {
+  taskId?: string;
+  provider?: ProviderName;
+  filesChanged?: string[];
+  summary?: string[];
+  verification?: string;
+  suggestions?: string[];
+  selectedElement?: SelectedElement | null;
+  kind?: "chat" | "task_result" | "system";
+}
+
+export interface Message {
+  id: string;
+  role: MessageRole;
+  content: string;
+  metadata: MessageMetadata;
+  createdAt: string;
+}
+
+export interface BuildTask {
+  id: string;
+  prompt: string;
+  status: TaskStatus;
+  provider: ProviderName;
+  steps: TaskStep[];
+  filesChanged: string[];
+  resultSummary: string[];
+  error: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export type VersionSource = "ai" | "user" | "publish" | "rollback";
+
+export interface VersionFile {
+  path: string;
+  content: string;
+  language: string;
+}
+
+export interface Version {
+  id: string;
+  number: number;
+  name: string;
+  summary: string;
+  source: VersionSource;
+  files: VersionFile[];
+  changedFiles: string[];
+  isRunnable: boolean;
+  createdAt: string;
+}
+
+export interface Deployment {
+  id: string;
+  provider: "vercel";
+  status: "queued" | "building" | "ready" | "error";
+  url: string | null;
+  externalId: string | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceState {
+  schemaVersion: 1;
+  project: Project;
+  files: ProjectFile[];
+  messages: Message[];
+  tasks: BuildTask[];
+  versions: Version[];
+  deployments: Deployment[];
+}
+
+export type PublicWorkspaceState = Omit<WorkspaceState, "project"> & { project: PublicProject };
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  description: string;
+  projectType: ProjectType;
+  status: ProjectStatus;
+  publishedUrl: string | null;
+  fileCount: number;
+  updatedAt: string;
+  createdAt: string;
+  isSample?: boolean;
+}
+
+export interface SelectedElement {
+  tag: string;
+  id: string | null;
+  classes: string[];
+  text: string;
+  selector: string;
+}
+
+export interface FileChange {
+  path: string;
+  type: "write" | "delete";
+  content?: string;
+  reason?: string;
+}
+
+export interface BuildPlan {
+  name: string;
+  description: string;
+  projectType: ProjectType;
+  summary: string;
+  operations: FileChange[];
+  assistantMessage: string;
+  suggestions: string[];
+}
+
+export interface ValidationResult {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+}
