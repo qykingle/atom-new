@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
@@ -13,8 +14,8 @@ import {
   Home,
   Layers,
   Loader2,
+  RefreshCw,
   Settings2,
-  ShieldCheck,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -45,11 +46,50 @@ interface SystemStatus {
   };
 }
 
-const SAMPLE_PROMPTS = [
+const HERO_IMAGES = [
+  { src: "/hero/wave-dream.webp", alt: "彩色抽象波纹灵感封面" },
+  { src: "/hero/blue-current.webp", alt: "蓝色流线抽象灵感封面" },
+  { src: "/hero/paper-arc.webp", alt: "浅色弧线纸感灵感封面" },
+  { src: "/hero/sunny-studio.webp", alt: "明亮窗边工作台灵感封面" },
+  { src: "/hero/paint-brushes.webp", alt: "彩色画笔灵感封面" },
+];
+
+const SUGGESTION_POOL = [
   "为杭州一家精品咖啡烘焙品牌做官网，强调手冲、门店和订阅服务",
   "给周末创意市集做活动落地页，支持预约摊位和查看议程",
   "做一个轻量项目看板，能新增任务、搜索、切换状态并自动保存",
+  "为独立摄影师做作品集官网，突出人像系列和预约拍摄",
+  "给社区花店做情人节花束预订落地页，包含配送范围和常见问题",
+  "做一个旅行日记工作台，可以按城市记录行程和花费",
+  "为宠物友好民宿做官网，展示房型、周边路线和预订须知",
+  "给手工陶艺工作室做课程报名页，突出老师作品和开课时间",
+  "做一个健身打卡小工具，支持记录训练并显示连续打卡天数",
+  "为杭州龙井茶品牌做春季新茶上市页，展示产地、工艺和冲泡指南",
+  "给独立书店做读书会活动页，包含活动流程、嘉宾和报名表",
+  "做一个电影收藏管理台，支持评分、标签筛选和观后感",
+  "为社区面包店做官网，展示每日出炉时间、面包菜单和到店地图",
+  "给露营品牌做新品发布落地页，强调帐篷参数和使用场景",
+  "做一个猫咪领养信息看板，可以筛选年龄、性格和所在城市",
+  "为美甲工作室做预约官网，展示款式价格表和服务流程",
+  "给亲子自然教育机构做夏令营招生页，包含日程安排和报名咨询",
+  "做一个每周菜单规划小工具，可以记录菜品并生成采购清单",
+  "为云南小众庄园咖啡馆做品牌官网，突出产区故事与线下体验",
+  "给科技读书会做月度分享活动页，支持议程预览与报名",
+  "做一个自由职业者项目报价器，可以按工时和项目阶段估算价格",
+  "为本地循环商店做官网，介绍寄卖规则、在售好物和回收流程",
 ];
+
+function pickRandomHero() {
+  return HERO_IMAGES[Math.floor(Math.random() * HERO_IMAGES.length)];
+}
+
+function pickRandomSuggestions(previous: string[] = [], count = 3): string[] {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const candidate = [...SUGGESTION_POOL].sort(() => Math.random() - 0.5).slice(0, count);
+    if (!previous.length || candidate.some((item) => !previous.includes(item))) return candidate;
+  }
+  return [...SUGGESTION_POOL].sort(() => Math.random() - 0.5).slice(0, count);
+}
 
 const PROJECT_TYPE_LABELS: Record<ProjectType, string> = {
   company_site: "企业官网",
@@ -75,7 +115,16 @@ export function ProjectHome() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [heroImage, setHeroImage] = useState<(typeof HERO_IMAGES)[number] | null>(null);
+  const [suggestions, setSuggestions] = useState<string[]>(() => SUGGESTION_POOL.slice(0, 3));
   const { ask: confirm, dialog: confirmDialog } = useConfirmDialog();
+
+  useEffect(() => {
+    // 首屏挂载后随机换一张主视觉和三条建议；未挂载前渲染稳定占位，避免 hydration 不一致。
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHeroImage(pickRandomHero());
+    setSuggestions(pickRandomSuggestions());
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -240,6 +289,26 @@ export function ProjectHome() {
             </div>
 
             <section className="mx-auto w-full max-w-[720px] pt-10 sm:pt-14">
+              <div className="relative mb-7 h-[170px] w-full overflow-hidden rounded-[26px] border border-[#e2d7c7] bg-[#efe7da] shadow-[0_22px_55px_rgba(62,45,26,0.12)] sm:h-[230px]">
+                {heroImage ? (
+                  <Image
+                    src={heroImage.src}
+                    alt={heroImage.alt}
+                    fill
+                    priority
+                    sizes="(max-width: 768px) 100vw, 720px"
+                    className="object-cover"
+                  />
+                ) : (
+                  <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_25%,#f6dcc0,transparent_40%),radial-gradient(circle_at_78%_75%,#cddced,transparent_42%),linear-gradient(135deg,#f5ede1,#e7ddcd)]" />
+                )}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#1b140e]/25 via-transparent to-transparent" />
+                <span className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full border border-white/60 bg-white/80 px-2.5 py-1 text-[10px] font-medium text-[#5b4a37] backdrop-blur">
+                  <Sparkles className="h-3 w-3" />
+                  随机灵感
+                </span>
+              </div>
+
               <div className="text-center">
                 <h1 className="text-[30px] font-semibold leading-[1.2] tracking-[-0.035em] sm:text-[38px]">你今天想创造什么？</h1>
                 <p className="mx-auto mt-3 max-w-[500px] text-[13px] leading-6 text-[#7a756b]">
@@ -318,7 +387,7 @@ export function ProjectHome() {
                   <Code2 className="h-3.5 w-3.5" />
                   试试这些
                 </span>
-                {SAMPLE_PROMPTS.map((sample) => (
+                {suggestions.map((sample) => (
                   <button
                     key={sample}
                     type="button"
@@ -328,12 +397,16 @@ export function ProjectHome() {
                     {sample.length > 24 ? `${sample.slice(0, 24)}…` : sample}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => setSuggestions(pickRandomSuggestions(suggestions))}
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-1.5 text-[11px] text-[#8d8375] transition hover:bg-white/70 hover:text-[#5b4d3c]"
+                  aria-label="换一批随机建议"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  换一批
+                </button>
               </div>
-
-              <p className="mt-4 flex items-center justify-center gap-1.5 text-center text-[11px] text-[#979186]">
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                优先使用免费模型；填写的 API Key 只保存在当前标签页，关闭页面后自动清除。
-              </p>
             </section>
 
             <section className="mx-auto mt-16 w-full max-w-[720px] lg:hidden">
