@@ -378,8 +378,15 @@ function ReasoningRound({
   );
 }
 
+function reasoningLabelForTask(label: string, task: BuildTask): string {
+  if (isTaskActive(task.status)) return label;
+  if (!label.endsWith("正在重试")) return label;
+  return `${label.slice(0, -"正在重试".length)}${task.status === "completed" ? "重试成功" : "重试未完成"}`;
+}
+
 function ReasoningSections({ task }: { task: BuildTask }) {
   const history = task.reasoningHistory ?? [];
+  const active = isTaskActive(task.status);
   const rounds = [
     ...history.map((item, index) => ({
       label: item.label || `第 ${index + 1} 轮思考`,
@@ -388,7 +395,12 @@ function ReasoningSections({ task }: { task: BuildTask }) {
       defaultOpen: false,
     })),
     ...(task.reasoning
-      ? [{ label: task.reasoningLabel || "当前思考", text: task.reasoning, live: true, defaultOpen: true }]
+      ? [{
+          label: reasoningLabelForTask(task.reasoningLabel || "当前思考", task),
+          text: task.reasoning,
+          live: active,
+          defaultOpen: true,
+        }]
       : []),
   ];
   return (
