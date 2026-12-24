@@ -21,6 +21,7 @@ import {
 import type { ProjectSummary, ProjectType } from "@/lib/types";
 import { ApiRequestError, apiRequest, formatRelativeTime } from "@/lib/client/api";
 import { Select } from "@/components/ui/select";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 
 interface SystemStatus {
   storage: {
@@ -74,6 +75,7 @@ export function ProjectHome() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const { ask: confirm, dialog: confirmDialog } = useConfirmDialog();
 
   useEffect(() => {
     let cancelled = false;
@@ -135,7 +137,12 @@ export function ProjectHome() {
   }
 
   async function handleDelete(project: ProjectSummary) {
-    const confirmed = window.confirm(`确定删除「${project.name}」吗？该操作不可撤销。`);
+    const confirmed = await confirm({
+      title: `删除「${project.name}」？`,
+      description: "该操作不可撤销，项目的文件和版本也会一并删除。",
+      confirmLabel: "删除项目",
+      tone: "danger",
+    });
     if (!confirmed) return;
     setDeletingId(project.id);
     setError(null);
@@ -360,6 +367,7 @@ export function ProjectHome() {
           </main>
         </div>
       </div>
+      {confirmDialog}
     </div>
   );
 }

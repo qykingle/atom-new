@@ -17,6 +17,7 @@ import {
 import type { ProjectFile, WorkspaceState } from "@/lib/types";
 import { ApiRequestError, apiRequest, formatBytes, formatRelativeTime } from "@/lib/client/api";
 import type { SaveState } from "@/lib/client/workspace";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 
 interface FilesPanelProps {
   projectId: string;
@@ -66,6 +67,7 @@ export function FilesPanel({
   const [workingPath, setWorkingPath] = useState<string | null>(null);
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const { ask: confirm, dialog: confirmDialog } = useConfirmDialog();
 
   const orderedFiles = [...files].sort((a, b) => {
     if (a.path === "index.html") return -1;
@@ -122,7 +124,16 @@ export function FilesPanel({
       onError("入口文件 index.html 不能删除");
       return;
     }
-    if (!window.confirm(`确定删除 ${path} 吗？删除前会自动保存一个可回滚版本。`)) return;
+    if (
+      !(await confirm({
+        title: `删除 ${path}？`,
+        description: "删除前会自动保存一个可回滚版本。",
+        confirmLabel: "删除文件",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     setWorkingPath(path);
     onSaveStateChange?.("saving");
     try {
@@ -316,6 +327,7 @@ export function FilesPanel({
           </p>
         ) : null}
       </div>
+      {confirmDialog}
     </div>
   );
 }

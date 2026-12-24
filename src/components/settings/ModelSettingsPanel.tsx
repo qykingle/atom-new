@@ -22,6 +22,7 @@ import {
   writeBrowserSessionModelSettings,
 } from "@/lib/ai/model-session";
 import { Combobox } from "@/components/ui/combobox";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 
 interface ModelSettingsView {
   configured: boolean;
@@ -68,6 +69,7 @@ export function ModelSettingsPanel() {
   const [clearing, setClearing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const { ask: confirm, dialog: confirmDialog } = useConfirmDialog();
   const freeModels = payload?.freeModels;
   const modelOptions = useMemo(
     () => MODEL_SUGGESTIONS[provider].map((item) => ({ value: item.value, meta: item.family })),
@@ -147,11 +149,14 @@ export function ModelSettingsPanel() {
   async function handleClear() {
     if (clearing) return;
     const hasSession = Boolean(readBrowserSessionModelSettings());
-    const confirmed = window.confirm(
-      hasSession
-        ? "清除当前标签页的临时 API Key？关闭页面时它也会自动清除。"
-        : "清除服务端已保存的回退模型配置？免费模型仍会优先尝试。",
-    );
+    const confirmed = await confirm({
+      title: hasSession ? "清除当前标签页的临时 API Key？" : "清除服务端回退模型配置？",
+      description: hasSession
+        ? "关闭页面时它也会自动清除。"
+        : "免费模型仍会优先尝试，之后的请求会在没有回退配置的情况下继续。",
+      confirmLabel: hasSession ? "清除临时 Key" : "清除回退配置",
+      tone: "danger",
+    });
     if (!confirmed) return;
     setClearing(true);
     setError(null);
@@ -384,6 +389,7 @@ export function ModelSettingsPanel() {
           </>
         )}
       </div>
+      {confirmDialog}
     </div>
   );
 }

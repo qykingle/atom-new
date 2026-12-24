@@ -21,6 +21,7 @@ import type { ProjectFile, WorkspaceState } from "@/lib/types";
 import { ApiRequestError, apiRequest, formatBytes } from "@/lib/client/api";
 import type { SaveState } from "@/lib/client/workspace";
 import { FileTree } from "./FileTree";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 
 interface CodePanelProps {
   projectId: string;
@@ -82,6 +83,7 @@ export function CodePanel({
   const [savedContent, setSavedContent] = useState(first?.content ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { ask: confirm, dialog: confirmDialog } = useConfirmDialog();
 
   const activeFile = orderedFiles.find((file) => file.path === selectedPath) ?? null;
   const dirty = draft !== savedContent;
@@ -89,9 +91,19 @@ export function CodePanel({
   const byteSize = useMemo(() => new Blob([draft]).size, [draft]);
   const extensions = useMemo(() => languageExtension(activeFile?.language), [activeFile?.language]);
 
-  function selectFile(path: string) {
+  async function selectFile(path: string) {
     if (path === selectedPath) return;
-    if (dirty && !window.confirm("当前文件有未保存的修改，确定要放弃并切换文件吗？")) return;
+    if (
+      dirty &&
+      !(await confirm({
+        title: "放弃当前未保存的修改？",
+        description: "切换文件会丢弃当前编辑内容，且不会生成新版本。",
+        confirmLabel: "放弃并切换",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     const next = orderedFiles.find((file) => file.path === path);
     if (!next) return;
     setSelectedPath(next.path);
@@ -248,6 +260,7 @@ export function CodePanel({
           </div>
         </div>
       </div>
+      {confirmDialog}
     </div>
   );
 }

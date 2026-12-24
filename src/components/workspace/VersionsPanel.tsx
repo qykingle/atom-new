@@ -18,6 +18,7 @@ import {
 import type { Version, WorkspaceState } from "@/lib/types";
 import { ApiRequestError, apiRequest, formatDateTime, formatRelativeTime } from "@/lib/client/api";
 import type { SaveState } from "@/lib/client/workspace";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 
 interface VersionsPanelProps {
   projectId: string;
@@ -48,6 +49,7 @@ export function VersionsPanel({
   const [selectedId, setSelectedId] = useState<string | null>(state.project.currentVersionId ?? state.versions[state.versions.length - 1]?.id ?? null);
   const [working, setWorking] = useState<string | null>(null);
   const [versionName, setVersionName] = useState("");
+  const { ask: confirm, dialog: confirmDialog } = useConfirmDialog();
   const versions = useMemo(() => [...state.versions].sort((a, b) => b.number - a.number), [state.versions]);
   const selected = versions.find((version) => version.id === selectedId) ?? versions[0] ?? null;
   const currentFiles = useMemo(() => new Map(state.files.map((file) => [file.path, file])), [state.files]);
@@ -81,7 +83,15 @@ export function VersionsPanel({
       onError("该版本未通过运行检查，不能回滚");
       return;
     }
-    if (!window.confirm(`确定将项目回滚到版本 #${version.number}「${version.name}」吗？回滚前会自动备份当前内容。`)) return;
+    if (
+      !(await confirm({
+        title: `回滚到版本 #${version.number}「${version.name}」？`,
+        description: "回滚前会自动备份当前内容。",
+        confirmLabel: "回滚到此版本",
+      }))
+    ) {
+      return;
+    }
     setWorking(version.id);
     onSaveStateChange?.("saving");
     try {
@@ -217,6 +227,7 @@ export function VersionsPanel({
           </div>
         )}
       </div>
+      {confirmDialog}
     </div>
   );
 }
