@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderSiteFiles, renderFreeformScaffold } from "@/lib/projects/templates";
 import { makeSiteSpec, resetProviderEnv, useTemporaryStore } from "./fixtures";
 
-const { generateSiteMock, generateFreeformMock } = vi.hoisted(() => ({ generateSiteMock: vi.fn(), generateFreeformMock: vi.fn() }));
+const { generateSiteMock, generateFreeformMock, analyzeRequirementsMock } = vi.hoisted(() => ({
+  generateSiteMock: vi.fn(),
+  generateFreeformMock: vi.fn(),
+  analyzeRequirementsMock: vi.fn(),
+}));
 
 vi.mock("@/lib/ai/build-site", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/ai/build-site")>();
@@ -12,6 +16,11 @@ vi.mock("@/lib/ai/build-site", async (importOriginal) => {
 vi.mock("@/lib/ai/freeform", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/ai/freeform")>();
   return { ...actual, generateFreeformSite: generateFreeformMock };
+});
+
+vi.mock("@/lib/ai/requirement-analysis", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/ai/requirement-analysis")>();
+  return { ...actual, analyzeGenerationRequirements: analyzeRequirementsMock };
 });
 
 import { createDraftProject, retryProjectGeneration, runProjectGeneration } from "@/lib/projects/generation";
@@ -43,6 +52,15 @@ beforeEach(() => {
   generateSiteMock.mockReset();
   generateSiteMock.mockResolvedValue(generatedSite());
   generateFreeformMock.mockReset();
+  analyzeRequirementsMock.mockReset();
+  analyzeRequirementsMock.mockResolvedValue({
+    problem: "根据用户需求设计一个明确的页面",
+    requirements: ["梳理页面结构和核心内容", "实现主要交互", "适配移动端显示"],
+    recommendedMode: "template",
+    projectType: "company_site",
+    creativeKind: "website",
+    designNotes: "",
+  });
 });
 
 afterEach(() => {
@@ -162,6 +180,44 @@ describe("异步项目生成", () => {
     expect(task.reasoning).toBe("第二轮思考");
     expect(task.reasoningLabel).toBe("自动修复 · 第 1/3 次");
     expect(task.reasoningHistory).toEqual([{ label: "我的模型 · deepseek-flash", text: "第一轮思考" }]);
+  });
+
+  it("AI 需求分析可以推翻模板路由，并把具体需求带进自由生成", async () => {
+    analyzeRequirementsMock.mockResolvedValueOnce({
+      problem: "做一个以搜索框为核心的类百度搜索首页",
+      requirements: ["居中搜索框与搜索按钮", "搜索频道切换", "热搜榜和快捷入口"],
+      recommendedMode: "freeform",
+      projectType: "web_app",
+      creativeKind: "app",
+      designNotes: "清爽、可信的搜索工具风格",
+    });
+    const scaffold = renderFreeformScaffold({ name: "搜索首页", prompt: "搜索首页", kind: "app" });
+    generateFreeformMock.mockResolvedValue({
+      files: scaffold,
+      provider: "openai",
+      summary: ["生成搜索首页"],
+      assistantMessage: "已生成搜索首页。",
+      suggestions: ["加一个搜索历史"],
+      description: "搜索首页",
+      reasoning: null,
+    });
+    const state = await createDraftProject({ ownerId: OWNER, prompt: "为杭州一家精品咖啡品牌做官网" });
+    expect(state.project.generationMode).toBe("template");
+    const final = await runProjectGeneration({
+      projectId: state.project.id,
+      ownerId: OWNER,
+      taskId: state.tasks[0].id,
+      prompt: state.project.prompt,
+    });
+    expect(generateSiteMock).not.toHaveBeenCalled();
+    expect(generateFreeformMock).toHaveBeenCalledTimes(1);
+    const request = generateFreeformMock.mock.calls[0][0] as { kind: string; prompt: string };
+    expect(request.kind).toBe("app");
+    expect(request.prompt).toContain("居中搜索框与搜索按钮");
+    expect(final.tasks[0].requirements).toEqual(["居中搜索框与搜索按钮", "搜索频道切换", "热搜榜和快捷入口"]);
+    expect(final.tasks[0].problemSummary).toContain("搜索首页");
+    expect(final.project.generationMode).toBe("freeform");
+    expect(final.project.creativeKind).toBe("app");
   });
 
   it("用户停止后后台不再调用模型，也不会写入文件", async () => {

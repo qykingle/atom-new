@@ -98,6 +98,10 @@ export interface BuildTask {
   reasoningLabel?: string;
   /** 之前轮次的思考（候选模型失败、自动修复、重试），避免后一轮覆盖前一轮。 */
   reasoningHistory?: Array<{ label: string; text: string }>;
+  /** 生成前 AI 对真实问题的一句话分析。 */
+  problemSummary?: string;
+  /** 由问题分析推导出来的具体需求；生成时也会一并带给模型。 */
+  requirements?: string[];
   createdAt: string;
   completedAt: string | null;
 }

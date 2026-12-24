@@ -539,6 +539,23 @@ function GenerationTurn({
             </ul>
           ) : null}
 
+          {expanded && task.requirements && task.requirements.length > 0 ? (
+            <div className="mt-2 rounded-lg border border-[#eee2d2] bg-white/70 px-2.5 py-2">
+              <p className="text-[10px] font-medium text-[#8a745d]">问题分析与需求</p>
+              {task.problemSummary ? (
+                <p className="mt-1 text-[10px] leading-4 text-[#7d7163]">{task.problemSummary}</p>
+              ) : null}
+              <ul className="mt-1.5 space-y-1 text-[10px] leading-4 text-[#7d7163]">
+                {task.requirements.map((item, index) => (
+                  <li key={`${index}-${item}`} className="flex gap-1.5">
+                    <span className="shrink-0 text-[#ab9c88]">{index + 1}.</span>
+                    <span className="min-w-0 whitespace-pre-wrap break-words">{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           {expanded && hasTaskReasoning(task) ? (
             <div className="mt-2 rounded-lg border border-[#eee2d2] bg-white/70 px-2.5 py-2">
               <button

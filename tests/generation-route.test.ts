@@ -20,6 +20,11 @@ describe("生成方式路由", () => {
     expect(classifyGenerationRoute("做一个轻量项目看板，能新增任务、搜索并切换状态", "web_app")).toMatchObject({ mode: "template" });
   });
 
+  it("搜索首页 / 门户需求转自由生成，不被套成任务看板模板", () => {
+    expect(classifyGenerationRoute("帮我实现一个类似百度的首页搜索页面", undefined)).toMatchObject({ mode: "freeform", kind: "app" });
+    expect(classifyGenerationRoute("做一个带搜索的本地生活门户", undefined)).toMatchObject({ mode: "freeform", kind: "app" });
+  });
+
   it("自定义互动工具不套任务看板模板", () => {
     expect(classifyGenerationRoute("做一个番茄钟和每日打卡工具", "web_app")).toMatchObject({ mode: "freeform", kind: "app" });
     expect(classifyGenerationRoute("做一个旅行日记工作台，按城市记录花费", "company_site")).toMatchObject({ mode: "freeform", kind: "app" });

@@ -1,9 +1,10 @@
 import { nanoid } from "nanoid";
-import type { BuildTask, CreativeKind, Message, ProjectType, WorkspaceState } from "@/lib/types";
+import type { BuildTask, CreativeKind, GenerationMode, Message, ProjectType, WorkspaceState } from "@/lib/types";
 import { getWorkspaceStore } from "@/lib/db";
 import { generateSite, type GeneratedSite } from "@/lib/ai/build-site";
 import { generateFreeformSite, type GeneratedFreeform } from "@/lib/ai/freeform";
 import { ModelRequestError, resolveProvider } from "@/lib/ai/provider";
+import { analyzeGenerationRequirements } from "@/lib/ai/requirement-analysis";
 import { validateProjectFiles } from "@/lib/validation/paths";
 import { inferProjectType } from "./content";
 import { classifyGenerationRoute } from "./generation-route";
@@ -265,26 +266,77 @@ export async function runProjectGeneration(input: {
 
   try {
     const fallbackRoute = classifyGenerationRoute(input.prompt, input.projectType ?? state.project.projectType);
-    const generationMode = state.project.generationMode ?? fallbackRoute.mode;
-    const creativeKind = state.project.creativeKind ?? fallbackRoute.kind;
+    let generationMode = state.project.generationMode ?? fallbackRoute.mode;
+    let creativeKind = state.project.creativeKind ?? fallbackRoute.kind;
 
     state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) =>
       advanceTaskStep(
         task,
         1,
-        generationMode === "freeform"
-          ? "需求明确，正在按需求自由设计页面与交互"
-          : "正在理解需求并规划网站结构",
+        "正在分析真实问题并拆解页面需求…",
       ),
     );
     const planningTask = state.tasks.find((task) => task.id === input.taskId);
     if (!planningTask || !isInProgress(planningTask)) return state;
 
+    let analysis = null as Awaited<ReturnType<typeof analyzeGenerationRequirements>> | null;
+    try {
+      analysis = await analyzeGenerationRequirements({
+        prompt: input.prompt,
+        projectType: input.projectType ?? state.project.projectType,
+        creativeKind: generationMode === "freeform" ? creativeKind : undefined,
+      });
+    } catch (error) {
+      console.warn(`[atoms] 生成前需求分析失败，沿用原路由：${error instanceof Error ? error.message.slice(0, 120) : "未知错误"}`);
+    }
+    const analysisResult = analysis;
+    let targetProjectType = state.project.projectType;
+    if (analysisResult) {
+      if (generationMode === "template" && analysisResult.recommendedMode === "freeform") {
+        generationMode = "freeform";
+        creativeKind = analysisResult.creativeKind;
+      } else if (generationMode === "template") {
+        targetProjectType = analysisResult.projectType;
+        creativeKind = "website";
+      } else if (creativeKind === "website") {
+        creativeKind = analysisResult.creativeKind;
+      }
+      state = await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
+        if (!isInProgress(task)) return task;
+        return {
+          ...task,
+          problemSummary: analysisResult.problem,
+          requirements: analysisResult.requirements,
+          steps: task.steps.map((step, index) =>
+            index === 1
+              ? { ...step, detail: `已完成问题分析：${analysisResult.requirements.length} 条需求，正在生成…` }
+              : step,
+          ),
+        };
+      });
+      const routeSnapshot = await loadWorkspace(input.projectId, input.ownerId);
+      const routeUpdated: WorkspaceState = {
+        ...routeSnapshot,
+        project: {
+          ...routeSnapshot.project,
+          generationMode: generationMode as GenerationMode,
+          creativeKind,
+          projectType: generationMode === "template" ? targetProjectType : "web_app",
+        },
+      };
+      await saveWorkspace(routeSnapshot, routeUpdated);
+      state = routeUpdated;
+    }
+    const analysisText = analysisResult
+      ? `\n\n【问题分析与必须满足的需求】\n${analysisResult.problem}\n${analysisResult.requirements.map((item, index) => `${index + 1}. ${item}`).join("\n")}${analysisResult.designNotes ? `\n设计方向：${analysisResult.designNotes}` : ""}`
+      : "";
+    const generationPrompt = `${input.prompt}${analysisText}`;
+
     let generated: GeneratedSite | null = null;
     let generatedFreeform: GeneratedFreeform | null = null;
     if (generationMode === "freeform") {
       generatedFreeform = await generateFreeformSite({
-        prompt: input.prompt,
+        prompt: generationPrompt,
         name: state.project.name,
         kind: creativeKind,
         onProgress: async (message, phase) => {
@@ -322,8 +374,8 @@ export async function runProjectGeneration(input: {
       });
     } else {
       generated = await generateSite({
-        prompt: input.prompt,
-        projectType: input.projectType,
+        prompt: generationPrompt,
+        projectType: targetProjectType,
         onProgress: async (progress) => {
           await updateTaskProgress(input.projectId, input.ownerId, input.taskId, (task) => {
             if (!isInProgress(task)) return task;
