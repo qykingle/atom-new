@@ -8,6 +8,13 @@
       "when": 1798090702983,
       "tag": "0000_past_firedrake",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798349804122,
+      "tag": "0001_old_vindicator",
+      "breakpoints": true
     }
   ]
 }

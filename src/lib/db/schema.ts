@@ -22,3 +22,22 @@ export const projects = pgTable(
 
 export type ProjectRow = typeof projects.$inferSelect;
 export type NewProjectRow = typeof projects.$inferInsert;
+
+/**
+ * 平台默认模型配置：单行 id="default"。API Key 只在服务端读取，
+ * 所有设置接口和状态接口只返回 provider/model/baseUrl 等元信息。
+ */
+export const modelSettings = pgTable(
+  "model_settings",
+  {
+    id: text("id").primaryKey(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    baseUrl: text("base_url").notNull().default(""),
+    apiKey: text("api_key").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+);
+
+export type ModelSettingsRow = typeof modelSettings.$inferSelect;
+export type NewModelSettingsRow = typeof modelSettings.$inferInsert;

@@ -12,7 +12,7 @@ export interface ResolvedProvider {
   model: LanguageModel;
   /** 从本次 OpenAI 兼容响应的 reasoning_content / reasoning_text 中收集到的文本。 */
   getReasoningText?: () => string | undefined;
-  source?: "session" | "settings" | "env";
+  source?: "session" | "settings" | "database" | "env";
   label?: string;
   modelId?: string;
 }
@@ -182,7 +182,7 @@ function buildSettingsAttempt(settings: EffectiveModelSettings): ResolvedProvide
 }
 
 /**
- * 只使用用户自己配置的模型：当前标签页临时 Key → 服务端保存的配置 / 环境变量。
+ * 只使用用户自己配置的模型：当前标签页临时 Key → 服务端设置 → 数据库平台默认 → 环境变量。
  * 不再调用任何匿名免费模型；没有配置时 resolveProvider 会给出未配置错误。
  */
 export async function resolveModelAttempts(): Promise<ResolvedProvider[]> {

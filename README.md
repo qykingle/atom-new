@@ -18,7 +18,7 @@ Atoms 是一个面向中文用户的 AI 建站工作台：用一句话描述想�
 - **Code / Files**：CodeMirror 6 语法高亮（含 TSX）代码编辑、按目录层级展开/收起的文件树、新建、重命名、删除、未保存提示、保存后自动生成版本并刷新预览。
 - **可调整工作区**：左侧对话与右侧预览的分隔条支持拖拽、方向键微调和双击恢复默认；把聊天区拉宽，预览仍会自动适配。
 - **科技感动效**：首页顶部使用纯 CSS 的原子轨道、光晕、网格和扫描线动画，不依赖图片或运行时动画库；下方随机展示 3 条建议，可点「换一批」继续换。
-- **模型设置**：不再接入匿名免费模型。在 `/settings` 填写自己的 API Key、模型名称和可选接口地址（或由服务端环境变量统一配置）后才能生成。自己填写的 Key 只放在当前标签页的 `sessionStorage`，关闭页面自动清除；接口不返回 Key 内容。
+- **模型设置**：不再接入匿名免费模型。平台可以把默认模型保存在 Neon 的 `model_settings` 表，用户进入后可直接生成；仍可在 `/settings` 填写自己的 API Key、模型名称和可选接口地址，只覆盖当前标签页。自己填写的 Key 只放在 `sessionStorage`，关闭页面自动清除；接口不返回 Key 内容。
 - **Console**：静态检查、渲染烟雾检查结果、预览页运行时错误与 console.error 回传，并可从错误发起 AI 修复指令。
 - **版本**：每次有效 AI 修改或手动保存自动留档，支持查看 Diff、恢复任意可运行版本；回滚前会先备份当前内容。
 - **导出**：一键下载项目源码 ZIP，保留 `package.json`、`index.html`、`src/` 等完整源文件并排除 `node_modules`；解压后执行 `npm install` 与 `npm run dev` 即可运行。 还没有任何可预览版本时，刷新预览、导出 ZIP、新窗口和发布入口会自动禁用。
@@ -95,7 +95,7 @@ npm install
 npm run dev
 ```
 
-打开 <http://localhost:3000>，先进入「模型设置」（`/settings`）填写自己的 API Key、模型名称和可选的接口地址；这些 Key 只保存在当前标签页的 `sessionStorage`，关闭页面自动清除，不写入服务端。也兼容服务端环境变量 / `ATOMS_MODEL_SETTINGS_FILE` 配置。本地项目数据默认写入 `.data/atoms-workspace.json`，可用 `ATOMS_LOCAL_DATA_FILE` 指定其他位置。需要重置本地项目数据时，停止服务后删除该 JSON 文件即可。
+打开 <http://localhost:3000>。如果服务端已经配置默认模型可以直接生成；否则进入「模型设置」（`/settings`）填写自己的 API Key、模型名称和可选的接口地址。自己填写的 Key 只保存在当前标签页的 `sessionStorage`，关闭页面自动清除，不写入服务端。也兼容服务端环境变量 / `ATOMS_MODEL_SETTINGS_FILE` 配置。本地项目数据默认写入 `.data/atoms-workspace.json`，可用 `ATOMS_LOCAL_DATA_FILE` 指定其他位置。需要重置本地项目数据时，停止服务后删除该 JSON 文件即可。
 
 ## 环境变量
 
@@ -117,7 +117,7 @@ npm run dev
 | `VERCEL_PROJECT_NAME` | 否 | 发布项目名的固定前缀，未填按项目名与项目 ID 哈希生成 |
 | `VERCEL_DEPLOY_TARGET` | 否 | `production`（默认）或 `preview` |
 
-模型来源优先级：**当前标签页 `sessionStorage` 中的临时 Key → 服务端保存的配置 → 环境变量**，只使用当前生效的一层。没有可用配置时返回 `MODEL_NOT_CONFIGURED` 并引导去设置；模型请求失败或输出不合法时返回错误，不会回退 Mock，也不会污染原项目。匿名免费模型已移除。
+模型来源优先级：**当前标签页 `sessionStorage` 中的临时 Key → 服务端保存的页面设置 → Neon `model_settings` 表中的平台默认模型 → 环境变量**，只使用当前生效的一层。没有可用配置时返回 `MODEL_NOT_CONFIGURED` 并引导去设置；模型请求失败或输出不合法时返回错误，不会回退 Mock，也不会污染原项目。匿名免费模型已移除。
 
 ## 模型设置
 
@@ -127,9 +127,25 @@ npm run dev
 - 自己填写的 API Key 只保存在当前标签页的 `sessionStorage`，通过同源请求头 `x-atoms-model-session` 发给服务端；关闭页面后自动清除，不写入服务端。API 响应只返回 `configured`、provider、model、base URL 等元信息，**不返回 API Key**。
 - 模型只负责返回结构化站点蓝图或文件修改操作；文件由确定性模板渲染和服务端校验后写入。
 
+### 平台默认模型（Neon）
+
+- 平台默认模型存放在 `model_settings` 表（`id = 'default'`）。API Key 只在服务端读取，`/api/status` 与 `/api/settings/model` 只返回 `provider`、`model`、`baseUrl`、`apiKeyConfigured` 等元信息，**不会回传 Key**。
+- 配置 / 更新默认模型（管理员在本地终端执行，API Key 只通过环境变量传入，不进入代码）：
+
+```bash
+DATABASE_URL="postgresql://..." \
+ATOMS_DEFAULT_MODEL_PROVIDER=openai \
+ATOMS_DEFAULT_MODEL=deepseek-flash \
+ATOMS_DEFAULT_MODEL_BASE_URL=https://api.deepseek.com/v1 \
+ATOMS_DEFAULT_MODEL_API_KEY="你的 API Key" \
+npm run model:set-default
+```
+
+- 普通用户仍然可以在 `/settings` 填写自己的 API Key 与模型名，保存到当前标签页覆盖平台默认；清除该标签页的 Key 后会回到平台默认。数据库 Key 为服务端凭据，依赖数据库访问权限保护；如果要支持多管理员或更高安全级别，后续可接入密钥管理服务或加密存储。
+
 ## 数据库与迁移
 
-生产环境推荐 Neon（Vercel Marketplace 可直接创建并注入 `DATABASE_URL`）。迁移文件已提交在 `drizzle/0000_past_firedrake.sql`：
+生产环境推荐 Neon（Vercel Marketplace 可直接创建并注入 `DATABASE_URL`）。迁移文件已提交在 `drizzle/`（包括 `projects` 表与 `model_settings` 表）：
 
 ```bash
 # 对 DATABASE_URL 指向的数据库应用迁移
@@ -160,7 +176,7 @@ npm test
 npm run build
 ```
 
-最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 11 个文件 105 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
+最近一次本地基线：TypeScript 无错误；ESLint 0 error / 0 warning；Vitest 11 个文件 106 条测试全部通过；`npm run build` 使用 Next.js 16.5.3 的 **Webpack + `@tailwindcss/postcss`** 生产构建通过（`dev` / `build` 脚本显式使用 `--webpack`）。本项目未把 Turbopack 作为构建前提。`typecheck` 前会由 `pretypecheck` 自动执行 `next typegen`，生成 Next 16 的路由类型。
 
 ## 安全边界
 

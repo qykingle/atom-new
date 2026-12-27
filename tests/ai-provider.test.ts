@@ -5,11 +5,20 @@ import { renderSiteFiles } from "@/lib/projects/templates";
 import type { ProjectFile } from "@/lib/types";
 import { makeSiteDraft, makeSiteSpec, resetProviderEnv, useTemporaryStore } from "./fixtures";
 
-const { generateTextMock, streamTextMock } = vi.hoisted(() => ({ generateTextMock: vi.fn(), streamTextMock: vi.fn() }));
+const { generateTextMock, streamTextMock, readDatabaseDefaultModelMock } = vi.hoisted(() => ({
+  generateTextMock: vi.fn(),
+  streamTextMock: vi.fn(),
+  readDatabaseDefaultModelMock: vi.fn(),
+}));
 
 vi.mock("ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("ai")>();
   return { ...actual, generateText: generateTextMock, streamText: streamTextMock };
+});
+
+vi.mock("@/lib/ai/database-model-settings", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/ai/database-model-settings")>();
+  return { ...actual, readDatabaseDefaultModelSettings: readDatabaseDefaultModelMock };
 });
 
 import { editSiteWithModel } from "@/lib/ai/edit-site";
@@ -27,6 +36,7 @@ beforeEach(() => {
   cleanupStore = useTemporaryStore().cleanup;
   generateTextMock.mockReset();
   streamTextMock.mockReset();
+  readDatabaseDefaultModelMock.mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -67,6 +77,39 @@ describe("模型设置", () => {
     expect(status.mode).toBe("gateway");
   });
 
+
+  it("数据库中的平台默认模型可以直接生效，状态视图不泄漏 Key，个人保存的设置优先", async () => {
+    const databaseSecret = "sk-database-only-secret";
+    readDatabaseDefaultModelMock.mockResolvedValue({
+      provider: "openai",
+      model: "deepseek-flash",
+      baseUrl: "https://api.deepseek.com",
+      apiKey: databaseSecret,
+      updatedAt: "2026-12-25T00:00:00.000Z",
+    });
+
+    let status = await providerStatus();
+    expect(status.configured).toBe(true);
+    expect(status.source).toBe("database");
+    expect(status.model).toBe("deepseek-flash");
+
+    const view = await getModelSettingsView();
+    expect(view.source).toBe("database");
+    expect(view.model).toBe("deepseek-flash");
+    expect(view.baseUrl).toBe("https://api.deepseek.com");
+    expect(view.hasSavedSettings).toBe(false);
+    expect(JSON.stringify(view)).not.toContain(databaseSecret);
+    const provider = await resolveProvider();
+    expect(provider.name).toBe("openai");
+    expect(provider.source).toBe("database");
+    expect(provider.modelId).toBe("deepseek-flash");
+
+    // 当前标签页 / 页面保存的个人设置优先于平台默认。
+    await saveModelSettings({ provider: "openai", model: "my-custom-model", apiKey: "own-key" });
+    status = await providerStatus();
+    expect(status.source).toBe("settings");
+    expect(status.model).toBe("my-custom-model");
+  });
 
   it("保存页面设置后生效，且状态视图不回传 API Key", async () => {
     const secret = "sk-this-must-never-leave-the-server";

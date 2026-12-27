@@ -30,7 +30,7 @@ interface ModelSettingsView {
   model: string;
   baseUrl: string;
   apiKeyConfigured: boolean;
-  source: "session" | "settings" | "env" | "none";
+  source: "session" | "settings" | "database" | "env" | "none";
   updatedAt: string | null;
   hasSavedSettings: boolean;
 }
@@ -52,6 +52,7 @@ const PROVIDER_LABELS: Record<ProviderName, string> = {
 function sourceLabel(settings: ModelSettingsView): string {
   if (settings.source === "session") return "仅当前标签页有效 · 关闭页面自动清除";
   if (settings.source === "settings") return "来自页面保存的设置";
+  if (settings.source === "database") return "来自平台默认配置";
   if (settings.source === "env") return "来自服务端环境变量";
   return "尚未配置";
 }
@@ -195,7 +196,9 @@ export function ModelSettingsPanel() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#9a8f7e]">MODEL SETTINGS</p>
           <h1 className="mt-2 text-[28px] font-semibold tracking-[-0.03em] sm:text-[32px]">模型设置</h1>
           <p className="mt-3 max-w-[560px] text-[13px] leading-6 text-[#777166]">
-            填写自己的 API Key、模型名称和可选接口地址后即可开始生成。Key 只保存在当前标签页，关闭页面自动清除，不写入服务端。
+            {settings?.source === "database"
+              ? "当前使用平台默认模型，可直接开始生成。也可以填写自己的 API Key、模型名称和接口地址，仅覆盖当前标签页；关闭页面后自动恢复平台默认。"
+              : "填写自己的 API Key、模型名称和可选接口地址后即可开始生成。Key 只保存在当前标签页，关闭页面自动清除，不写入服务端。"}
           </p>
         </header>
 
@@ -274,7 +277,7 @@ export function ModelSettingsPanel() {
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
                 <label className="block sm:col-span-1">
                   <span className="mb-1.5 block text-[12px] font-medium text-[#423b32]">
-                    API Key <span className="font-normal text-[#a39b8f]">（回退用，仅当前标签页）</span>
+                    API Key <span className="font-normal text-[#a39b8f]">（仅当前标签页）</span>
                   </span>
                   <div className="relative">
                     <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#a1998c]" />
@@ -286,9 +289,11 @@ export function ModelSettingsPanel() {
                       placeholder={
                         settings?.source === "session"
                           ? "当前标签页已保存，留空保持不变"
-                          : settings?.hasSavedSettings
-                            ? "可选：填写临时 Key 覆盖服务端配置"
-                            : "请输入 API Key"
+                          : settings?.source === "database"
+                            ? "可选：填写自己的 API Key，覆盖平台默认模型"
+                            : settings?.hasSavedSettings
+                              ? "可选：填写临时 Key 覆盖服务端配置"
+                              : "请输入 API Key"
                       }
                       className="h-10 w-full rounded-lg border border-[#dfd9cd] bg-[#fcfbf8] pl-9 pr-3 text-[13px] text-[#2d2821] outline-none transition placeholder:text-[#aca498] focus:border-[#b6a386] focus:bg-white focus:ring-3 focus:ring-[#9b7f57]/10"
                     />
@@ -327,9 +332,11 @@ export function ModelSettingsPanel() {
 
               <p className="mt-4 flex items-start gap-2 text-[11px] leading-5 text-[#8f877a]">
                 <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6d8c75]" />
-                {settings?.source === "env" && !settings.hasSavedSettings
-                  ? "当前配置来自环境变量。要保存页面设置，请重新填写 API Key；也可以不修改，继续使用环境变量。"
-                  : "填写的 API Key 只保存在当前标签页的 sessionStorage，关闭页面后自动清除，不写入服务端。"}
+                {settings?.source === "database"
+                  ? "当前使用平台默认模型。要换其他模型，填写自己的 API Key 和模型信息并保存到当前标签页即可；关闭页面后恢复平台默认。"
+                  : settings?.source === "env" && !settings.hasSavedSettings
+                    ? "当前配置来自环境变量。要保存页面设置，请重新填写 API Key；也可以不修改，继续使用环境变量。"
+                    : "填写的 API Key 只保存在当前标签页的 sessionStorage，关闭页面后自动清除，不写入服务端。"}
               </p>
 
               {error ? (

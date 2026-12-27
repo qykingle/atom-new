@@ -4,6 +4,7 @@ import path from "node:path";
 import { headers } from "next/headers";
 import type { ProviderName } from "@/lib/types";
 import { decodeSessionModelHeader, SESSION_MODEL_HEADER, type SessionModelSettings } from "./model-session";
+import { readDatabaseDefaultModelSettings } from "./database-model-settings";
 
 export const DEFAULT_MODELS: Record<ProviderName, string> = {
   openai: "gpt-4.1-mini",
@@ -23,7 +24,7 @@ export interface EffectiveModelSettings {
   model: string;
   baseUrl: string;
   apiKey: string;
-  source: "settings" | "env" | "session";
+  source: "session" | "settings" | "database" | "env";
   updatedAt: string | null;
 }
 
@@ -33,7 +34,7 @@ export interface ModelSettingsView {
   model: string;
   baseUrl: string;
   apiKeyConfigured: boolean;
-  source: "settings" | "env" | "session" | "none";
+  source: "session" | "settings" | "database" | "env" | "none";
   updatedAt: string | null;
   hasSavedSettings: boolean;
 }
@@ -129,6 +130,11 @@ export async function getEffectiveModelSettings(): Promise<EffectiveModelSetting
   const stored = await readStoredModelSettings();
   if (stored) {
     return { ...stored, source: "settings" };
+  }
+
+  const database = await readDatabaseDefaultModelSettings();
+  if (database) {
+    return { ...database, source: "database" };
   }
 
   const openAIKey = process.env.OPENAI_API_KEY?.trim();

@@ -15,7 +15,7 @@ export interface SystemStatus {
     label: string;
     note: string;
     model: string | null;
-    source: "session" | "settings" | "env" | "none";
+    source: "session" | "settings" | "database" | "env" | "none";
   };
   publish: {
     configured: boolean;
